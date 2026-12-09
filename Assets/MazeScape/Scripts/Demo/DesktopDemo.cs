@@ -9,16 +9,21 @@ namespace MazeScape.Demo
     {
         private const MazeDifficulty Difficulty = MazeDifficulty.Normal;
         private const int Seed = 42;
+        private const float WalkSpeed = 0.8f;
 
         private readonly DesktopPlacement placement = new DesktopPlacement();
         private MazeBuilder builder;
         private GameSession session;
         private Transform player;
+        private Transform hintMarker;
+        private int bestScore;
 
         private void Start()
         {
             builder = new MazeBuilder(new DemoGenerator());
-            session = new GameSession(placement, builder);
+            session = new GameSession(placement, builder, DemoHint);
+            bestScore = session.Records.GetHighScore(Difficulty);
+            session.Completed += result => bestScore = Mathf.Max(bestScore, result.finalScore);
             CreateView();
             PlaceMaze();
         }
@@ -27,8 +32,11 @@ namespace MazeScape.Demo
         {
             if (Input.GetKeyDown(KeyCode.R))
             {
-                session.Reset();
-                PlaceMaze();
+                if (session.Restart())
+                {
+                    player.position = PlayerPosition();
+                    ClearHint();
+                }
                 return;
             }
 
@@ -36,11 +44,16 @@ namespace MazeScape.Demo
                 placement.IsTracking = !placement.IsTracking;
             session.UpdateTracking();
 
+            if (Input.GetKeyDown(KeyCode.P))
+                session.Pause();
+            if (Input.GetKeyDown(KeyCode.H) && session.TryRequestHint(out Vector2Int hint))
+                ShowHint(hint);
+
             if (Input.GetKeyDown(KeyCode.Return))
             {
                 Vector2Int actualCell = builder.Cell(builder.GridPosition(player.position));
                 session.TryStart(actualCell);
-                session.TryResume(actualCell);
+                session.TryResume(player.position);
             }
 
             if (Input.GetKeyDown(KeyCode.UpArrow))
@@ -51,6 +64,9 @@ namespace MazeScape.Demo
                 Move(Vector2Int.down);
             else if (Input.GetKeyDown(KeyCode.LeftArrow))
                 Move(Vector2Int.left);
+
+            if (session.State == GameState.Running || session.State == GameState.Recovering)
+                SimulateWalking(Time.unscaledDeltaTime);
         }
 
         private void OnGUI()
@@ -58,10 +74,18 @@ namespace MazeScape.Demo
             if (session == null)
                 return;
 
-            GUI.Box(new Rect(12, 12, 350, 98), "MazeScape AR — Desktop Demo");
-            GUI.Label(new Rect(24, 38, 325, 20), $"State {session.State}   |   Cell {session.PlayerCell}");
-            GUI.Label(new Rect(24, 58, 325, 20), "Enter to start or resume · Arrow keys to move");
-            GUI.Label(new Rect(24, 78, 325, 20), $"R to reset · T to toggle tracking ({placement.IsTracking})");
+            GUI.Box(new Rect(12, 12, 410, 160), "MazeScape AR — Desktop Demo");
+            GUI.Label(new Rect(24, 38, 365, 20), $"State {session.State}   |   Cell {session.PlayerCell}");
+            GUI.Label(new Rect(24, 58, 365, 20),
+                $"Time {session.Timer.Elapsed:F1}s   |   Score {session.Scoring.Score}   |   Hints {session.RemainingHints}");
+            GUI.Label(new Rect(24, 78, 365, 20), "Enter to start or resume · Arrow keys to step");
+            GUI.Label(new Rect(24, 98, 365, 20), "P to pause · H for a hint · R to restart");
+            GUI.Label(new Rect(24, 118, 365, 20),
+                $"T to toggle tracking ({placement.IsTracking})   |   Best {bestScore}");
+            string walkingHelp = session.State == GameState.Recovering
+                ? $"Return to cell {session.PlayerCell} with WASD"
+                : "WASD to walk continuously and test walls";
+            GUI.Label(new Rect(24, 138, 365, 20), walkingHelp);
         }
 
         private void OnDestroy()
@@ -76,7 +100,7 @@ namespace MazeScape.Demo
                 return;
 
             player = CreateMarker("Player", PrimitiveType.Sphere, Vector3.one * 0.28f, Color.cyan);
-            player.position = builder.CellToWorld(session.PlayerCell) + Vector3.up * 0.16f;
+            player.position = PlayerPosition();
             Transform goal = CreateMarker("Goal", PrimitiveType.Cube, new Vector3(0.35f, 0.05f, 0.35f), Color.green);
             goal.position = builder.CellToWorld(builder.Layout.Goal);
 
@@ -101,7 +125,48 @@ namespace MazeScape.Demo
         private void Move(Vector2Int delta)
         {
             if (session.TryMove(session.PlayerCell + delta))
-                player.position = builder.CellToWorld(session.PlayerCell) + Vector3.up * 0.16f;
+            {
+                player.position = PlayerPosition();
+                ClearHint();
+            }
+        }
+
+        private void SimulateWalking(float seconds)
+        {
+            var direction = new Vector3(
+                (Input.GetKey(KeyCode.D) ? 1f : 0f) - (Input.GetKey(KeyCode.A) ? 1f : 0f),
+                0f,
+                (Input.GetKey(KeyCode.W) ? 1f : 0f) - (Input.GetKey(KeyCode.S) ? 1f : 0f));
+            player.position += direction.normalized * (WalkSpeed * Mathf.Min(seconds, 0.1f));
+            Vector2Int previousCell = session.PlayerCell;
+            session.UpdatePlayer(player.position, seconds);
+            if (session.PlayerCell != previousCell || session.State == GameState.Recovering)
+                ClearHint();
+        }
+
+        private Vector3 PlayerPosition() => builder.CellToWorld(session.PlayerCell) + Vector3.up * 0.16f;
+
+        private static Vector2Int? DemoHint(MazeLayout layout, Vector2Int cell)
+        {
+            if (cell == layout.Goal)
+                return null;
+
+            return cell + (cell.y < layout.Goal.y ? Vector2Int.up : Vector2Int.right);
+        }
+
+        private void ShowHint(Vector2Int cell)
+        {
+            if (hintMarker == null)
+                hintMarker = CreateMarker("Hint", PrimitiveType.Cube, new Vector3(0.18f, 0.04f, 0.18f), Color.yellow);
+
+            hintMarker.position = builder.CellToWorld(cell) + Vector3.up * 0.04f;
+            hintMarker.gameObject.SetActive(true);
+        }
+
+        private void ClearHint()
+        {
+            if (hintMarker != null)
+                hintMarker.gameObject.SetActive(false);
         }
 
         private void CreateView()

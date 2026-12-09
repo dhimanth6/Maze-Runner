@@ -7,9 +7,11 @@ MazeScape AR is a Unity project for placing a virtual maze on a physical floor a
 1. Clone this repository and add its root folder to Unity Hub. Open it with Unity **6000.0.85f2** and let Unity resolve the packages.
 2. Open `Assets/MazeScape/Scenes/DesktopDemo.unity` and press **Play**.
 3. Press **Enter** to start. The cyan marker starts at `(0,0)`. Right is blocked. Use Up three times and Right three times to reach the green goal.
-4. Press **R** to reset. In a running game, press **T** to simulate lost tracking. Movement pauses. Press **T** again and **Enter** to resume from the last valid cell.
+4. Press **R** to restart the same maze, **P** to pause, or **H** for a hint. In a running game, press **T** to simulate lost tracking. Movement pauses. Press **T** again and **Enter** to resume from the last valid cell.
 
-The desktop scene uses a fixed route and simulated placement. The AR scene, platform XR providers, and camera tracking are part of the AR workstream.
+The desktop scene uses a fixed route and simulated placement. Use **WASD** to test continuous movement. Walking through a wall applies a penalty and requires returning to the last valid cell. Run **MazeScape → Run Gameplay Checks** in the Unity menu for automated checks of camera movement, recovery, scoring, and saved results. The AR scene and platform XR providers are part of the AR workstream.
+
+For camera-driven play, initialize `GameInputController` with the tracked camera transform, an `IPlacementSource`, and an `IMazeGenerator`. Pass an optional next-cell hint callback backed by the maze pathfinder. The controller samples the camera every frame and starts the timer when the player enters the start cell after placement.
 
 ## Team branches
 
