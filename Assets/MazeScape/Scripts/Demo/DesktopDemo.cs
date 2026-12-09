@@ -7,17 +7,20 @@ namespace MazeScape.Demo
 {
     public sealed class DesktopDemo : MonoBehaviour
     {
-        private const MazeDifficulty Difficulty = MazeDifficulty.Normal;
-        private const int Seed = 42;
-
         private readonly DesktopPlacement placement = new DesktopPlacement();
+        private MazeDifficulty difficulty = MazeDifficulty.Normal;
+        private int requestedSeed = 42;
         private MazeBuilder builder;
+        private MazeHintSystem hintSystem;
         private GameSession session;
         private Transform player;
+        private Camera view;
+        private MazeHint? hint;
 
         private void Start()
         {
-            builder = new MazeBuilder(new DemoGenerator());
+            builder = new MazeBuilder();
+            hintSystem = new MazeHintSystem(builder);
             session = new GameSession(placement, builder);
             CreateView();
             PlaceMaze();
@@ -25,20 +28,33 @@ namespace MazeScape.Demo
 
         private void Update()
         {
-            if (Input.GetKeyDown(KeyCode.R))
+            if (Input.GetKeyDown(KeyCode.Alpha1))
+                difficulty = MazeDifficulty.Easy;
+            else if (Input.GetKeyDown(KeyCode.Alpha2))
+                difficulty = MazeDifficulty.Normal;
+            else if (Input.GetKeyDown(KeyCode.Alpha3))
+                difficulty = MazeDifficulty.Hard;
+            else if (Input.GetKeyDown(KeyCode.N))
+                requestedSeed = unchecked(builder.Seed + 1);
+            else if (!Input.GetKeyDown(KeyCode.R))
             {
-                session.Reset();
-                PlaceMaze();
+                UpdateRun();
                 return;
             }
 
+            session.Reset();
+            PlaceMaze();
+        }
+
+        private void UpdateRun()
+        {
             if (Input.GetKeyDown(KeyCode.T))
                 placement.IsTracking = !placement.IsTracking;
             session.UpdateTracking();
 
             if (Input.GetKeyDown(KeyCode.Return))
             {
-                Vector2Int actualCell = builder.Cell(builder.GridPosition(player.position));
+                Vector2Int actualCell = builder.WorldToCell(player.position);
                 session.TryStart(actualCell);
                 session.TryResume(actualCell);
             }
@@ -51,17 +67,28 @@ namespace MazeScape.Demo
                 Move(Vector2Int.down);
             else if (Input.GetKeyDown(KeyCode.LeftArrow))
                 Move(Vector2Int.left);
+
+            if (Input.GetKeyDown(KeyCode.H))
+                hint = hintSystem.TryGetHint(session.PlayerCell, out MazeHint next) ? next : (MazeHint?)null;
         }
 
         private void OnGUI()
         {
-            if (session == null)
+            if (session == null || builder.Layout == null)
                 return;
 
-            GUI.Box(new Rect(12, 12, 350, 98), "MazeScape AR — Desktop Demo");
-            GUI.Label(new Rect(24, 38, 325, 20), $"State {session.State}   |   Cell {session.PlayerCell}");
-            GUI.Label(new Rect(24, 58, 325, 20), "Enter to start or resume · Arrow keys to move");
-            GUI.Label(new Rect(24, 78, 325, 20), $"R to reset · T to toggle tracking ({placement.IsTracking})");
+            GUI.Box(new Rect(12, 12, 440, 142), "MazeScape AR — Desktop Demo");
+            GUI.Label(new Rect(24, 38, 410, 20),
+                $"{difficulty}   |   Seed {builder.Seed}   |   Solution {builder.Complexity.ShortestSolutionLength} moves");
+            GUI.Label(new Rect(24, 58, 410, 20), $"{session.State}   |   Cell {session.PlayerCell}   |   Tracking {placement.IsTracking}");
+            GUI.Label(new Rect(24, 78, 410, 20), "Enter to start or resume · Arrow keys to move · T for tracking");
+            GUI.Label(new Rect(24, 98, 410, 20), "1–3 for difficulty · N for a new seed · R to reset · H for a hint");
+            if (hint.HasValue)
+            {
+                MazeHint next = hint.Value;
+                GUI.Label(new Rect(24, 118, 410, 20),
+                    $"Hint {next.Direction} to {next.NextCell}   |   {next.RemainingMoves} moves remaining");
+            }
         }
 
         private void OnDestroy()
@@ -71,22 +98,23 @@ namespace MazeScape.Demo
 
         private void PlaceMaze()
         {
+            hint = null;
             placement.IsTracking = true;
-            if (!session.TryPlace(Difficulty, Seed))
+            if (!session.TryPlace(difficulty, requestedSeed))
                 return;
 
-            player = CreateMarker("Player", PrimitiveType.Sphere, Vector3.one * 0.28f, Color.cyan);
+            player = CreatePrimitive("Player", PrimitiveType.Sphere, Vector3.one * 0.28f, Color.yellow);
             player.position = builder.CellToWorld(session.PlayerCell) + Vector3.up * 0.16f;
-            Transform goal = CreateMarker("Goal", PrimitiveType.Cube, new Vector3(0.35f, 0.05f, 0.35f), Color.green);
-            goal.position = builder.CellToWorld(builder.Layout.Goal);
 
-            int size = builder.Layout.Size;
-            float span = MazeSettings.CellSize * size;
-            Transform floor = CreateMarker("Floor", PrimitiveType.Cube, new Vector3(span, 0.05f, span), Color.gray);
-            floor.position = builder.CellToWorld(builder.Layout.Goal) * 0.5f - Vector3.up * 0.05f;
+            float span = MazeSettings.CellSize * builder.Layout.Size;
+            Vector3 center = (builder.CellToWorld(builder.Layout.Start) + builder.CellToWorld(builder.Layout.Goal)) * 0.5f;
+            Transform floor = CreatePrimitive("Floor", PrimitiveType.Cube, new Vector3(span, 0.05f, span), Color.gray);
+            floor.position = center - Vector3.up * 0.025f;
+            view.transform.position = center + Vector3.up * 6f;
+            view.orthographicSize = span * 0.5f + 0.7f;
         }
 
-        private Transform CreateMarker(string name, PrimitiveType shape, Vector3 scale, Color color)
+        private Transform CreatePrimitive(string name, PrimitiveType shape, Vector3 scale, Color color)
         {
             GameObject marker = GameObject.CreatePrimitive(shape);
             marker.name = name;
@@ -101,23 +129,24 @@ namespace MazeScape.Demo
         private void Move(Vector2Int delta)
         {
             if (session.TryMove(session.PlayerCell + delta))
+            {
                 player.position = builder.CellToWorld(session.PlayerCell) + Vector3.up * 0.16f;
+                hint = null;
+            }
         }
 
         private void CreateView()
         {
-            float center = (MazeSettings.GridSize(Difficulty) - 1) * MazeSettings.CellSize * 0.5f;
-            var camera = new GameObject("Demo Camera").AddComponent<Camera>();
-            camera.transform.SetParent(transform);
-            camera.transform.SetPositionAndRotation(new Vector3(center, 6f, center), Quaternion.Euler(90f, 0f, 0f));
-            camera.orthographic = true;
-            camera.orthographicSize = 2.3f;
-            camera.clearFlags = CameraClearFlags.SolidColor;
-            camera.backgroundColor = new Color(0.12f, 0.14f, 0.17f);
+            view = new GameObject("Demo Camera").AddComponent<Camera>();
+            view.transform.SetParent(transform, false);
+            view.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            view.orthographic = true;
+            view.clearFlags = CameraClearFlags.SolidColor;
+            view.backgroundColor = new Color(0.12f, 0.14f, 0.17f);
 
             var light = new GameObject("Demo Light").AddComponent<Light>();
             light.type = LightType.Directional;
-            light.transform.SetParent(transform);
+            light.transform.SetParent(transform, false);
             light.transform.rotation = Quaternion.Euler(55f, -30f, 0f);
         }
 
@@ -133,23 +162,6 @@ namespace MazeScape.Demo
             }
 
             public void ResetPlacement() => IsTracking = true;
-        }
-
-        private sealed class DemoGenerator : IMazeGenerator
-        {
-            // Fixed layout with one route between any two cells and a known path to the goal.
-            public MazeLayout GenerateMaze(int size, int seed)
-            {
-                var layout = new MazeLayout(size);
-                for (int x = 0; x < size; x++)
-                {
-                    for (int z = 0; z < size - 1; z++)
-                        layout.OpenPassage(new Vector2Int(x, z), new Vector2Int(x, z + 1));
-                }
-                for (int x = 0; x < size - 1; x++)
-                    layout.OpenPassage(new Vector2Int(x, size - 1), new Vector2Int(x + 1, size - 1));
-                return layout;
-            }
         }
     }
 }
