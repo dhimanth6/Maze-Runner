@@ -35,6 +35,14 @@ namespace MazeScape.Maze
             if (layout == null || layout.Size != size)
                 throw new InvalidOperationException("The generator must return a layout of the requested size.");
 
+            BuildLayout(position, rotation, layout, seed);
+        }
+
+        public void BuildLayout(Vector3 position, Quaternion rotation, MazeLayout layout, int seed)
+        {
+            if (layout == null)
+                throw new ArgumentNullException(nameof(layout));
+
             MazeComplexity complexity = MazeComplexity.Evaluate(layout);
             var maze = new GameObject("GeneratedMaze");
             maze.SetActive(false);
@@ -62,6 +70,9 @@ namespace MazeScape.Maze
         public void RebuildMaze(int seed)
         {
             Transform root = RequireRoot();
+            if (Layout.IsRoomLayout)
+                throw new InvalidOperationException("Scan the room again before rebuilding a room maze.");
+
             Transform parent = root.parent;
             Build(root.position, root.rotation, Layout.Size, seed);
             if (parent != null)
@@ -127,11 +138,13 @@ namespace MazeScape.Maze
                 for (int x = 0; x < layout.Size; x++)
                 {
                     var cell = new Vector2Int(x, z);
+                    if (!layout.Inside(cell))
+                        continue;
                     CreateWallIfClosed(root, layout, cell, MazeDirection.North);
                     CreateWallIfClosed(root, layout, cell, MazeDirection.East);
-                    if (z == 0)
+                    if (!layout.Inside(cell + Vector2Int.down))
                         CreateWallIfClosed(root, layout, cell, MazeDirection.South);
-                    if (x == 0)
+                    if (!layout.Inside(cell + Vector2Int.left))
                         CreateWallIfClosed(root, layout, cell, MazeDirection.West);
                 }
             }

@@ -18,7 +18,6 @@ namespace MazeScape.Gameplay
 
     public sealed class GameSession
     {
-        private const int HintLimit = 3;
         private readonly IPlacementSource placement;
         private readonly MazeBuilder builder;
         private readonly Func<MazeLayout, Vector2Int, Vector2Int?> nextHint;
@@ -48,7 +47,7 @@ namespace MazeScape.Gameplay
         public GameResult Result { get; private set; }
         public MazeDifficulty Difficulty { get; private set; } = MazeDifficulty.Normal;
         public Vector2Int PlayerCell { get; private set; }
-        public int RemainingHints => HintLimit - Scoring.HintsUsed;
+        public int RemainingHints => MazeSettings.ForDifficulty(Difficulty).SuggestedHints - Scoring.HintsUsed;
 
         public bool TryPlace(MazeDifficulty difficulty, int seed)
         {
@@ -70,6 +69,14 @@ namespace MazeScape.Gameplay
                 Reset();
                 throw;
             }
+
+            return BeginPlacedMaze(difficulty);
+        }
+
+        public bool BeginPlacedMaze(MazeDifficulty difficulty)
+        {
+            if (State != GameState.Unplaced || builder.Root == null || builder.Layout == null)
+                return false;
 
             Difficulty = difficulty;
             PrepareAttempt();
@@ -190,6 +197,11 @@ namespace MazeScape.Gameplay
         {
             builder.Clear();
             placement.ResetPlacement();
+            ForgetPlacement();
+        }
+
+        public void ForgetPlacement()
+        {
             Timer.Reset();
             Scoring.Reset();
             Tracker.ResetSample();

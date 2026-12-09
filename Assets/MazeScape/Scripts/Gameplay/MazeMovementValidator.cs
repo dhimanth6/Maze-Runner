@@ -44,7 +44,8 @@ namespace MazeScape.Gameplay
         public static bool IsInside(MazeLayout layout, Vector2 position)
         {
             return position.x >= 0f && position.x < layout.Size
-                && position.y >= 0f && position.y < layout.Size;
+                && position.y >= 0f && position.y < layout.Size
+                && layout.Inside(Vector2Int.FloorToInt(position));
         }
     }
 }

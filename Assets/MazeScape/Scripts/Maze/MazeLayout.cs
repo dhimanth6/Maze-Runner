@@ -14,16 +14,31 @@ namespace MazeScape.Maze
         private readonly MazeCell[,] cells;
 
         public MazeLayout(int size)
+            : this(size, null, Vector2Int.zero)
+        {
+        }
+
+        internal MazeLayout(int size, HashSet<Vector2Int> activeCells, Vector2Int start)
         {
             if (size < 2)
                 throw new ArgumentOutOfRangeException(nameof(size));
 
             Size = size;
+            Start = start;
+            IsRoomLayout = activeCells != null;
+            Goal = new Vector2Int(Size - 1, Size - 1);
             cells = new MazeCell[size, size];
             for (int z = 0; z < size; z++)
             {
                 for (int x = 0; x < size; x++)
-                    cells[x, z] = new MazeCell(new Vector2Int(x, z));
+                {
+                    var position = new Vector2Int(x, z);
+                    if (activeCells == null || activeCells.Contains(position))
+                    {
+                        cells[x, z] = new MazeCell(position);
+                        CellCount++;
+                    }
+                }
             }
         }
 
@@ -31,12 +46,16 @@ namespace MazeScape.Maze
         public const MazeDirection ExitDirection = MazeDirection.East;
         public int Size { get; }
         public int? GenerationSeed { get; internal set; }
-        public Vector2Int Start => Vector2Int.zero;
-        public Vector2Int Goal => new Vector2Int(Size - 1, Size - 1);
+        public int CellCount { get; }
+        public bool IsRoomLayout { get; }
+        public Vector2Int Start { get; }
+        public Vector2Int Goal { get; internal set; }
+        public MazeDirection? StartOpening { get; private set; }
+        public MazeDirection? GoalOpening { get; private set; }
 
         public bool Inside(Vector2Int cell)
         {
-            return cell.x >= 0 && cell.x < Size && cell.y >= 0 && cell.y < Size;
+            return cell.x >= 0 && cell.x < Size && cell.y >= 0 && cell.y < Size && cells[cell.x, cell.y] != null;
         }
 
         public MazeCell GetCell(Vector2Int cell)
@@ -89,8 +108,17 @@ namespace MazeScape.Maze
             GetCell(to).Open(Opposite(edge));
         }
 
-        internal void CreateEntrance() => GetCell(Start).Open(EntranceDirection);
-        internal void CreateExit() => GetCell(Goal).Open(ExitDirection);
+        internal void CreateEntrance(MazeDirection direction = EntranceDirection)
+        {
+            StartOpening = direction;
+            GetCell(Start).Open(direction);
+        }
+
+        internal void CreateExit(MazeDirection direction = ExitDirection)
+        {
+            GoalOpening = direction;
+            GetCell(Goal).Open(direction);
+        }
 
         internal static Vector2Int Offset(MazeDirection direction) => Offsets[(int)direction];
         internal static MazeDirection Opposite(MazeDirection direction) => (MazeDirection)(((int)direction + 2) % 4);

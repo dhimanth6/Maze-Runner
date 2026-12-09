@@ -2,6 +2,7 @@ using MazeScape.AR;
 using MazeScape.Gameplay;
 using MazeScape.Maze;
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 namespace MazeScape.Demo
 {
@@ -28,17 +29,21 @@ namespace MazeScape.Demo
 
         private void Update()
         {
-            if (Input.GetKeyDown(KeyCode.Alpha1))
+            Keyboard keyboard = Keyboard.current;
+            if (keyboard == null)
+                return;
+
+            if (keyboard.digit1Key.wasPressedThisFrame)
                 difficulty = MazeDifficulty.Easy;
-            else if (Input.GetKeyDown(KeyCode.Alpha2))
+            else if (keyboard.digit2Key.wasPressedThisFrame)
                 difficulty = MazeDifficulty.Normal;
-            else if (Input.GetKeyDown(KeyCode.Alpha3))
+            else if (keyboard.digit3Key.wasPressedThisFrame)
                 difficulty = MazeDifficulty.Hard;
-            else if (Input.GetKeyDown(KeyCode.N))
+            else if (keyboard.nKey.wasPressedThisFrame)
                 requestedSeed = unchecked(builder.Seed + 1);
-            else if (!Input.GetKeyDown(KeyCode.R))
+            else if (!keyboard.rKey.wasPressedThisFrame)
             {
-                UpdateRun();
+                UpdateRun(keyboard);
                 return;
             }
 
@@ -46,29 +51,29 @@ namespace MazeScape.Demo
             PlaceMaze();
         }
 
-        private void UpdateRun()
+        private void UpdateRun(Keyboard keyboard)
         {
-            if (Input.GetKeyDown(KeyCode.T))
+            if (keyboard.tKey.wasPressedThisFrame)
                 placement.IsTracking = !placement.IsTracking;
             session.UpdateTracking();
 
-            if (Input.GetKeyDown(KeyCode.Return))
+            if (keyboard.enterKey.wasPressedThisFrame)
             {
                 Vector2Int actualCell = builder.WorldToCell(player.position);
                 session.TryStart(actualCell);
                 session.TryResume(actualCell);
             }
 
-            if (Input.GetKeyDown(KeyCode.UpArrow))
+            if (keyboard.upArrowKey.wasPressedThisFrame)
                 Move(Vector2Int.up);
-            else if (Input.GetKeyDown(KeyCode.RightArrow))
+            else if (keyboard.rightArrowKey.wasPressedThisFrame)
                 Move(Vector2Int.right);
-            else if (Input.GetKeyDown(KeyCode.DownArrow))
+            else if (keyboard.downArrowKey.wasPressedThisFrame)
                 Move(Vector2Int.down);
-            else if (Input.GetKeyDown(KeyCode.LeftArrow))
+            else if (keyboard.leftArrowKey.wasPressedThisFrame)
                 Move(Vector2Int.left);
 
-            if (Input.GetKeyDown(KeyCode.H))
+            if (keyboard.hKey.wasPressedThisFrame)
                 hint = hintSystem.TryGetHint(session.PlayerCell, out MazeHint next) ? next : (MazeHint?)null;
         }
 

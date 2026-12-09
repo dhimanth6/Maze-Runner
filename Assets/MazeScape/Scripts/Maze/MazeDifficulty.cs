@@ -97,6 +97,8 @@ namespace MazeScape.Maze
                 for (int x = 0; x < layout.Size; x++)
                 {
                     var cell = new Vector2Int(x, z);
+                    if (!layout.Inside(cell))
+                        continue;
                     int degree = 0;
                     foreach (Vector2Int neighbour in layout.GetNeighbours(cell))
                     {
@@ -111,8 +113,7 @@ namespace MazeScape.Maze
                 }
             }
 
-            int cellCount = layout.Size * layout.Size;
-            return new MazeComplexity(deadEnds, path.Count - 1, turns, intersections, 100f * path.Count / cellCount);
+            return new MazeComplexity(deadEnds, path.Count - 1, turns, intersections, 100f * path.Count / layout.CellCount);
         }
     }
 }

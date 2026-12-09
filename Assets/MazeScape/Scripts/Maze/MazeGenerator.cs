@@ -40,10 +40,20 @@ namespace MazeScape.Maze
         public MazeLayout GenerateFromSeed(int size, int seed)
         {
             var layout = new MazeLayout(size) { GenerationSeed = seed };
+            Carve(layout, seed);
+            layout.CreateEntrance();
+            layout.CreateExit();
+            return layout;
+        }
+
+        internal static Vector2Int Carve(MazeLayout layout, int seed)
+        {
             var random = new System.Random(seed);
             var stack = new Stack<MazeCell>();
             var candidates = new List<MazeCell>(4);
             MazeCell start = layout.GetCell(layout.Start);
+            Vector2Int farthest = layout.Start;
+            int greatestDepth = 1;
             start.Visited = true;
             stack.Push(start);
 
@@ -68,11 +78,14 @@ namespace MazeScape.Maze
                 layout.OpenPassage(current.Position, next.Position);
                 next.Visited = true;
                 stack.Push(next);
+                if (stack.Count > greatestDepth)
+                {
+                    greatestDepth = stack.Count;
+                    farthest = next.Position;
+                }
             }
 
-            layout.CreateEntrance();
-            layout.CreateExit();
-            return layout;
+            return farthest;
         }
 
         private static int SolutionLength(MazeLayout layout)

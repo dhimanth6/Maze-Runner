@@ -6,8 +6,8 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
-    path: Assets/MazeScape/Scenes/PlacementLab.unity
-    guid: 2499554201185246a10955b07c28ae06
+    path: Assets/MazeScape/Scenes/RoomMaze.unity
+    guid: 1cfe8be0d39e4af7a6fac1b1dabd4efa
   m_configObjects:
     com.unity.xr.management.loader_settings: {fileID: 11400000, guid: e1f3f17828c25d87995bd148b9e7df7b, type: 2}
     com.unity.xr.arfoundation.simulation_settings: {fileID: 11400000, guid: f2f65fdabbbc940df8f555e3b080c72e, type: 2}

@@ -41,6 +41,8 @@ namespace MazeScape.Maze
                 for (int x = 0; x < layout.Size; x++)
                 {
                     var cell = new Vector2Int(x, z);
+                    if (!layout.Inside(cell))
+                        continue;
                     for (var direction = MazeDirection.North; direction <= MazeDirection.West; direction++)
                     {
                         Vector2Int neighbour = cell + MazeLayout.Offset(direction);
@@ -53,8 +55,8 @@ namespace MazeScape.Maze
                         }
                         else
                         {
-                            bool opening = (cell == layout.Start && direction == MazeLayout.EntranceDirection) ||
-                                (cell == layout.Goal && direction == MazeLayout.ExitDirection);
+                            bool opening = (cell == layout.Start && direction == layout.StartOpening) ||
+                                (cell == layout.Goal && direction == layout.GoalOpening);
                             boundaryValid &= wall != opening;
                         }
                     }
@@ -62,7 +64,7 @@ namespace MazeScape.Maze
             }
 
             Dictionary<Vector2Int, Vector2Int> reachable = MazePathfinder.Traverse(layout, layout.Start);
-            return new MazeValidation(layout.Size * layout.Size, reachable.Count, passages,
+            return new MazeValidation(layout.CellCount, reachable.Count, passages,
                 reachable.ContainsKey(layout.Goal), symmetric, boundaryValid);
         }
     }
