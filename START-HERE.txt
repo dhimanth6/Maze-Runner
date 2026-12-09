@@ -1,0 +1,35 @@
+MazeScape AR • Person 1 placement lab
+
+Open in Unity
+1. In Unity Hub, select Projects > Add > Add project from disk. Select the MazeScapeAR folder containing Assets, Packages and ProjectSettings.
+2. Open with Unity 6000.6.12f1 and allow the packages to import. If prompted to enable the Input System and restart, accept.
+3. In the Project window, double-click Assets/MazeScape/Scenes/PlacementLab.unity. Keep the desktop build target selected for the first demo.
+4. Press Play and focus the Game view. Hold the right mouse button, use the mouse to look and WASD to move. Q/E changes height. Look across the simulated floor from roughly standing height and scan until the floor boundary grows. Window > XR > AR Foundation > XR Environment shows the active environment. If the Game view is black and stays at Tracking: Initializing, stop Play mode. Open Edit > Project Settings > XR Plug-in Management. On the Windows, Mac, Linux tab, enable Initialize XR on Startup and XR Simulation. Start Play mode again.
+5. Aim the crosshair near a corner of the clear area. The aim point marks the centre of the first cell. The outline extends mostly forward and to the right. Choose Easy, Normal or Hard and use Rotate 90° to turn about that cell. On a phone, tap the camera view to move the aim point, or use Aim at centre.
+6. Green means the entire outline fits strictly within the detected floor. Red means at least part of the clearance rectangle would touch or cross the edge. Look for a smaller-size suggestion, rotate or scan a larger area. Check the physical space yourself, tick the confirmation and choose Place here.
+7. The cube marks cell (0,0). Move the camera and check that the marker stays at the same floor location. Use Reset & scan again to remove it and make a second placement.
+
+What the outline measures
+Each cell is 0.8 m wide. The default wall thickness is 0.10 m and clearance is 0.15 m per side beyond the wall. The green outline includes both, giving outer dimensions of 2.8 m, 3.6 m and 4.4 m. Rotation keeps the first cell fixed. The detector checks upward alignment, tracking, observed polygon area and camera height. An elevated horizontal surface can pass those checks. Select a clear floor and inspect for obstacles before walking.
+
+Checks to demonstrate
+• MazeScape > Run XR placement checks runs the placement and reset flow in XR Simulation. Wait for “MazeScape XR placement checks completed” in Console.
+• MazeScape > Run footprint checks executes ten geometry cases and reports the result in Console.
+• Aim at a wall, then at a floor. Place should remain unavailable until the selected floor fits and you confirm clearance.
+• Near a boundary, switch size and rotate. Check both the outline and smaller difficulty suggestion.
+• Click Place repeatedly. Inspect the hierarchy for a single maze origin under a single AR Anchor.
+• Before placing, open the AR Anchor Controller component menu on XR Origin and select Test - fail next anchor request. Place and observe the failure, then retry.
+• Select Test - delay next anchor result, place, and press Reset during the four-second delay. Wait for the old result and confirm that no old cube appears. Scan and place a new cube.
+• After placing, use the AR Tracking Manager component menu on XR Origin and select Test - toggle tracking interruption. The stop message should appear. Toggle again, check the recovery prompt and confirm your position.
+• Reset with a placed marker, verify it disappears and place elsewhere. The three Test commands are Editor-only Play mode controls.
+
+Team integration
+Person 2: Implement MazeScape.AR.IMazeBuilder on your MazeBuilder MonoBehaviour. The interface requires Transform Root, Build(Vector3 position, Quaternion rotation, int size, int seed), and Clear(). Assign that component to Builder Component on XR Origin > AR Placement Controller. Build around (0,0), keep a unit-scale root and use MazeFootprintValidator.CellSize. Match the validator's wall thickness to the builder. The seed is exposed on the controller. Clear() must also tolerate an empty or partially built maze.
+
+Person 3: Subscribe to ARPlacementController.OnMazePlaced(Transform root, int size, int seed) for the anchored and built maze. Read ARTrackingManager.IsTracking immediately, then subscribe to OnTrackingChanged(bool). Pause gameplay on loss and verify the player's position before resuming. Unsubscribe when disabled. For new placement, stop gameplay, call ARSessionController.ResetExperience(), and discard old gameplay references.
+
+Device build
+Install Android Build Support (including SDK/NDK and OpenJDK) or iOS Build Support through Unity Hub. For iOS also install the Xcode version required by the ARKit plug-in. Switch Build Profiles to the phone platform, run XR Plug-in Management > Project Validation for that target and build to an ARCore- or ARKit-compatible phone. The scene is listed in build settings and the project assigns ARCore for Android and ARKit for iOS. Grant camera access. The Unity installation used for development had desktop and WebGL modules only.
+
+Verification record
+Unity 6000.6.12f1 with AR Foundation 6.6.2 passed 10 footprint checks and 16 XR Simulation checks, including floor detection, anchor creation, tracking interruption, delayed-anchor cleanup and placing again after reset. A physical phone run remains unverified.
