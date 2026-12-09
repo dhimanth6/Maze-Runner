@@ -16,6 +16,7 @@ namespace MazeScape.Editor
         {
             CheckFloorOrientation();
             CheckWallContact();
+            CheckTightFootprint();
             var floor = new[]
             {
                 new Vector2(0, 0), new Vector2(5, 0), new Vector2(5, 2.45f),
@@ -104,6 +105,28 @@ namespace MazeScape.Editor
             Require(Vector3.Dot(yaw * Vector3.up, Vector3.up) > 0.999f &&
                 Quaternion.Angle(yaw, Quaternion.Euler(0f, 30f, 0f)) < 0.1f,
                 "Looking straight down and rotating the preview must keep the maze level.");
+        }
+
+        private static void CheckTightFootprint()
+        {
+            var pose = new Pose(Vector3.zero, Quaternion.identity);
+            var narrow = new[]
+            {
+                Vector2.zero, new Vector2(2.38f, 0f), new Vector2(2.38f, 3.4f),
+                new Vector2(0.38f, 3.4f), new Vector2(0.38f, 0.3f), new Vector2(0f, 0.3f)
+            };
+            RoomMazePlan plan = RoomMazePlanner.Create(pose, narrow, Vector2.zero, 0.15f, _ => false, 42, 0.8f);
+            Require(plan != null && plan.Layout.CellCount >= 6,
+                "A shifted grid must fit both columns in the narrow part of a recessed floor.");
+
+            var roomAxis = Quaternion.Euler(0f, 33f, 0f);
+            for (int i = 0; i < narrow.Length; i++)
+            {
+                Vector3 rotated = roomAxis * new Vector3(narrow[i].x, 0f, narrow[i].y);
+                narrow[i] = new Vector2(rotated.x, rotated.z);
+            }
+            Require(Mathf.Abs(RoomMazePlanner.FloorHeading(narrow) - 33f) < 0.01f,
+                "The longest room edge should align the grid independently of the camera heading.");
         }
 
         private static void CheckWallContact()

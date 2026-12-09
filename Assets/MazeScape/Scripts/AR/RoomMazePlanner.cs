@@ -43,6 +43,21 @@ namespace MazeScape.AR
         private const int MinimumCells = 4;
         private const float EdgeTolerance = 0.025f;
 
+        public static float FloorHeading(Vector2[] floor)
+        {
+            Vector2 longest = Vector2.zero;
+            for (int i = 0; i < floor.Length; i++)
+            {
+                Vector2 edge = floor[(i + 1) % floor.Length] - floor[i];
+                if (edge.sqrMagnitude > longest.sqrMagnitude)
+                    longest = edge;
+            }
+
+            // Square grids have the same footprint after a quarter turn.
+            float angle = Mathf.Atan2(longest.x, longest.y) * Mathf.Rad2Deg;
+            return angle - 90f * Mathf.Round(angle / 90f);
+        }
+
         public static RoomMazePlan Create(Pose reference, Vector2[] floor, Vector2 entranceAim,
             float clearance, Func<Pose, bool> obstructed, int seed, float cellSize = MazeSettings.CellSize)
         {
@@ -61,16 +76,49 @@ namespace MazeScape.AR
             float inset = half + EdgeTolerance;
             Vector2 first = minimum + Vector2.one * inset;
             Vector2 last = maximum - Vector2.one * inset;
-            int width = Mathf.Min(MaximumSide, Mathf.FloorToInt((last.x - first.x) / cellSize) + 1);
-            int depth = Mathf.Min(MaximumSide, Mathf.FloorToInt((last.y - first.y) / cellSize) + 1);
-            if (width < 1 || depth < 1)
+            if (last.x < first.x || last.y < first.y)
                 return null;
 
-            Vector2 span = new Vector2(width - 1, depth - 1) * cellSize;
-            if (width == MaximumSide)
-                first.x = Mathf.Clamp(entranceAim.x - span.x * 0.5f, first.x, last.x - span.x);
-            if (depth == MaximumSide)
-                first.y = Mathf.Clamp(entranceAim.y - span.y * 0.5f, first.y, last.y - span.y);
+            Vector2 start = first;
+            Vector2 span = last - first;
+            float maxSpan = (MaximumSide - 1) * cellSize;
+            start.x = Mathf.Clamp(entranceAim.x - maxSpan * 0.5f, first.x, Mathf.Max(first.x, last.x - maxSpan));
+            start.y = Mathf.Clamp(entranceAim.y - maxSpan * 0.5f, first.y, Mathf.Max(first.y, last.y - maxSpan));
+
+            // Try the centred grid first, then shift it to catch narrow sections of an irregular floor.
+            // If the bounds impose no slack, a half-cell phase may drop an outside column but save interior cells.
+            Vector2 slack = new Vector2(Mathf.Repeat(span.x, cellSize), Mathf.Repeat(span.y, cellSize));
+            Vector2 centred = start + new Vector2(span.x > maxSpan ? 0f : slack.x * 0.5f,
+                                                  span.y > maxSpan ? 0f : slack.y * 0.5f);
+            RoomMazePlan best = null;
+            Vector2[] starts =
+            {
+                centred, start,
+                start + Vector2.right * cellSize * 0.5f,
+                start + Vector2.up * cellSize * 0.5f,
+                start + Vector2.one * cellSize * 0.5f
+            };
+
+            foreach (Vector2 origin in starts)
+            {
+                int width = Mathf.Min(MaximumSide, Mathf.FloorToInt((last.x - origin.x) / cellSize) + 1);
+                int depth = Mathf.Min(MaximumSide, Mathf.FloorToInt((last.y - origin.y) / cellSize) + 1);
+                if (width < 1 || depth < 1 || width * depth < MinimumCells ||
+                    (best != null && width * depth <= best.Layout.CellCount))
+                    continue;
+
+                RoomMazePlan plan = TryGrid(reference, floor, entranceAim, obstructed, seed, cellSize, half,
+                    origin, width, depth);
+                if (plan != null && (best == null || plan.Layout.CellCount > best.Layout.CellCount))
+                    best = plan;
+            }
+
+            return best;
+        }
+
+        private static RoomMazePlan TryGrid(Pose reference, Vector2[] floor, Vector2 entranceAim,
+            Func<Pose, bool> obstructed, int seed, float cellSize, float half, Vector2 first, int width, int depth)
+        {
             var pose = new Pose(ToWorld(reference, first), reference.rotation);
             var free = new HashSet<Vector2Int>();
             var floorCells = new HashSet<Vector2Int>();

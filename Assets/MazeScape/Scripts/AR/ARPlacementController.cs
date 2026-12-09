@@ -107,7 +107,7 @@ namespace MazeScape.AR
             float heading = LevelRotation(arCamera.transform.forward, arCamera.transform.right, 0f).eulerAngles.y;
             if (Room != null)
                 roomHeading ??= Mathf.Round(heading / 15f) * 15f;
-            float adjusted = (roomHeading ?? heading) + (Room?.YawOffset ?? 0f) + 90f * preview.QuarterTurns;
+            float adjusted = (roomHeading ?? heading) + 90f * preview.QuarterTurns;
             hitPose = new Pose(hitPose.position, Quaternion.Euler(0f, adjusted, 0f));
             if (Room != null)
                 hitPose = ARSurfaceDetector.AlignToFloor(hitPose, plane.transform.position, plane.transform.up);
@@ -149,7 +149,7 @@ namespace MazeScape.AR
                 Room.ShowPlan(Room.Scan(candidate, pose, seed));
                 Fits = Room.Preview != null;
                 Message = Fits ? $"{Room.Preview.Layout.CellCount} walkable cells. Check the outline before placing." :
-                    "Aim at clear floor and scan slowly. Try Compact if space is tight.";
+                    "No maze fits this scan. Scan more clear floor or try a different spot.";
                 return;
             }
             int fit = MazeFootprintValidator.GetRecommendedDifficulty(candidate, pose, Size, Margin, corners, planeCorners);

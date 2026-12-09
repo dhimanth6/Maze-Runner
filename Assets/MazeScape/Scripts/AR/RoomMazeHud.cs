@@ -145,7 +145,9 @@ namespace MazeScape.AR
             else
             {
                 heading.text = arSession.Resetting ? "Restarting the scan…" : placement.Feedback ?? "Aim at a clear floor and scan slowly.";
-                details.text = $"{room.PassageWidth:0.00} m passages  ·  {room.ObstacleStatus}";
+                float widthUsed = room.Preview?.Layout.CellSize ?? room.PassageWidth;
+                string widthLabel = widthUsed < room.PassageWidth ? $"{widthUsed:0.00} m passages to fit" : $"{widthUsed:0.00} m passages";
+                details.text = $"{widthLabel}  ·  {room.ObstacleStatus}";
             }
         }
 

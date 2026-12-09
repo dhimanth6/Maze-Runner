@@ -73,10 +73,20 @@ namespace MazeScape.AR
         internal RoomMazePlan Scan(ARPlane floor, Pose aim, int seed)
         {
             RefreshScannedColliders();
-            Vector2[] points = FloorPolygon(floor, aim);
-            Vector3 entry = Quaternion.Inverse(aim.rotation) * (placement.arCamera.transform.position - aim.position);
-            return RoomMazePlanner.Create(aim, points, new Vector2(entry.x, entry.z),
-                placement.clearance, cell => IsObstructed(cell, PassageWidth), seed, PassageWidth);
+            float heading = RoomMazePlanner.FloorHeading(FloorPolygon(floor, aim));
+            var aligned = new Pose(aim.position, aim.rotation * Quaternion.Euler(0f, heading + YawOffset, 0f));
+            Vector2[] points = FloorPolygon(floor, aligned);
+            Vector3 entry = Quaternion.Inverse(aligned.rotation) * (placement.arCamera.transform.position - aligned.position);
+            var entrance = new Vector2(entry.x, entry.z);
+            RoomMazePlan Fit(float width) => RoomMazePlanner.Create(aligned, points, entrance,
+                placement.clearance, cell => IsObstructed(cell, width), seed, width);
+
+            RoomMazePlan plan = Fit(PassageWidth);
+            if (plan == null && PassageWidth > 0.95f)
+                plan = Fit(0.95f);
+            if (plan == null && PassageWidth > 0.8f)
+                plan = Fit(0.8f);
+            return plan;
         }
 
         private void RefreshScannedColliders()
@@ -132,7 +142,10 @@ namespace MazeScape.AR
                     IsObstructed(new Pose(world, plan.Pose.rotation), plan.Layout.CellSize))
                     return false;
             }
-            return true;
+            Vector2Int opening = MazeLayout.Offset(plan.Layout.StartOpening.Value);
+            Vector2 approach = ((Vector2)plan.Layout.Start + (Vector2)opening * 0.6f) * plan.Layout.CellSize;
+            Vector3 entrance = plan.Pose.position + plan.Pose.rotation * new Vector3(approach.x, 0f, approach.y);
+            return !IsObstructed(new Pose(entrance, plan.Pose.rotation), plan.Layout.CellSize);
         }
 
         internal void ShowPlan(RoomMazePlan plan)
