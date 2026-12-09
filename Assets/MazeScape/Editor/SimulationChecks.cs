@@ -123,6 +123,14 @@ namespace MazeScape.Editor
             Require(placement.Placed && root && root.parent.GetComponent<ARAnchor>() &&
                 root.gameObject.activeInHierarchy && Quaternion.Angle(root.rotation, heading) < 1f,
                 "visible room maze anchored with the preview heading: " + placement.Feedback);
+            var start = root.Find("StartMarker");
+            Require(start, "placed maze has an entrance marker");
+            camera.transform.position = start.position + Vector3.up * 1.5f;
+            yield return new EditorWaitForSeconds(1.2f);
+            var map = GameObject.Find("Maze overview")?.GetComponent<UnityEngine.UI.Graphic>();
+            Canvas.ForceUpdateCanvases();
+            Require(map && map.canvasRenderer.GetMesh() && map.canvasRenderer.GetMesh().vertexCount > 0, "overhead map is rendered");
+            Require(GameObject.Find("Hint"), "stepping onto the start activates running controls");
         }
         static IEnumerator Verify()
         {

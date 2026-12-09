@@ -32,6 +32,10 @@ namespace MazeScape.AR
 
         public bool IsTracking => tracking != null && tracking.IsTracking;
         internal GameSession Session => game;
+        internal MazeLayout Layout => builder.Layout;
+        internal Vector2 CameraGrid => builder.GridPosition(placement.arCamera.transform.position);
+        internal Vector3 CameraForward => builder.Root.InverseTransformDirection(placement.arCamera.transform.forward);
+        internal Vector3 CameraRight => builder.Root.InverseTransformDirection(placement.arCamera.transform.right);
         internal float YawOffset { get; private set; }
         internal float PassageWidth { get; private set; } = 0.95f;
         internal bool HasManualMarks => marks.Count > 0;
@@ -238,7 +242,8 @@ namespace MazeScape.AR
             floorNormal = root.up;
             floorHeightOffset = lastGroundedOffset.y;
             int cells = builder.Layout.CellCount;
-            game.BeginPlacedMaze(cells < 12 ? MazeDifficulty.Easy : cells < 20 ? MazeDifficulty.Normal : MazeDifficulty.Hard);
+            if (!game.BeginPlacedMaze(cells < 12 ? MazeDifficulty.Easy : cells < 20 ? MazeDifficulty.Normal : MazeDifficulty.Hard))
+                throw new System.InvalidOperationException("Could not start this layout. Tap Place to retry.");
         }
 
         internal void Clear()

@@ -270,6 +270,7 @@ namespace MazeScape.AR
                 }
                 root.SetParent(anchor.transform, true);
                 SelectedPose = plan?.Pose ?? selected;
+                Room?.Begin(surface);
                 Placed = true;
                 Fits = false;
                 Message = plan == null ? "Placed. Move the camera to check the anchored position." : "Maze anchored to the floor.";
@@ -285,7 +286,6 @@ namespace MazeScape.AR
             if (Placed)
             {
                 tracking.Refresh();
-                Room?.Begin(surface);
                 OnMazePlaced?.Invoke(root, Size, seed);
             }
         }

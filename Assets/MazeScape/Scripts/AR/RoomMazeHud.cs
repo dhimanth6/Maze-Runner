@@ -31,6 +31,7 @@ namespace MazeScape.AR
         private Button resume;
         private CanvasGroup editControls;
         private Font font;
+        private RoomMazeMap map;
 
         internal void Initialize(ARRoomGame game, ARPlacementController controller, ARSessionController session)
         {
@@ -63,9 +64,20 @@ namespace MazeScape.AR
             Stretch(reticle.rectTransform);
 
             header = Dock("Maze status", true);
-            MakeText(header, "MAZESCAPE AR", 21, 27, TextAnchor.MiddleLeft).color = Accent;
-            heading = MakeText(header, "", 21, 55, TextAnchor.MiddleLeft);
-            details = MakeText(header, "", 18, 38, TextAnchor.MiddleLeft);
+            var status = Row(header, "Status and map");
+            status.GetComponent<LayoutElement>().preferredHeight = 132f;
+            var labels = Group("Status text", status);
+            labels.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
+            var mapRect = Rect("Maze overview", status);
+            var mapSize = mapRect.gameObject.AddComponent<LayoutElement>();
+            mapSize.minWidth = mapSize.preferredWidth = 108f;
+            mapSize.preferredHeight = 108f;
+            status.GetComponent<HorizontalLayoutGroup>().childForceExpandWidth = false;
+            map = mapRect.gameObject.AddComponent<RoomMazeMap>();
+            map.raycastTarget = false;
+            MakeText(labels, "MAZESCAPE AR", 21, 27, TextAnchor.MiddleLeft).color = Accent;
+            heading = MakeText(labels, "", 21, 55, TextAnchor.MiddleLeft);
+            details = MakeText(labels, "", 18, 38, TextAnchor.MiddleLeft);
 
             actions = Dock("Maze controls", false);
             setup = Group("Placement controls", actions);
@@ -126,6 +138,8 @@ namespace MazeScape.AR
             actions.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, width);
 
             bool placed = placement.Placed;
+            map.gameObject.SetActive(placed);
+            if (placed) map.Show(room);
             setup.gameObject.SetActive(!placed);
             run.gameObject.SetActive(placed);
             crosshair.gameObject.SetActive(!placed && !placement.Busy);
