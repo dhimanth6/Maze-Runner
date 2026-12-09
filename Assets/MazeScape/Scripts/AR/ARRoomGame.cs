@@ -27,6 +27,7 @@ namespace MazeScape.AR
         private Quaternion mazeHeading;
         private Vector3 lastGroundedOffset;
         private Vector3 floorNormal;
+        private float floorHeightOffset;
         private RoomMazeHud hud;
 
         public bool IsTracking => tracking != null && tracking.IsTracking;
@@ -235,6 +236,7 @@ namespace MazeScape.AR
             mazeHeading = root.rotation;
             lastGroundedOffset = anchorOffset;
             floorNormal = root.up;
+            floorHeightOffset = anchorOffset.y;
             int cells = builder.Layout.CellCount;
             game.BeginPlacedMaze(cells < 12 ? MazeDifficulty.Easy : cells < 20 ? MazeDifficulty.Normal : MazeDifficulty.Hard);
         }
@@ -274,13 +276,20 @@ namespace MazeScape.AR
                 placedFloor = placedFloor.subsumedBy;
 
             Vector3 anchorPosition = root.parent.position;
-            Vector3 position = anchorPosition + lastGroundedOffset;
-            Vector3 floorPoint = position;
+            Vector3 position = anchorPosition + anchorOffset;
+            Vector3 floorPoint = anchorPosition + lastGroundedOffset;
             if (surfaces.IsHorizontalSurface(placedFloor))
             {
-                position = anchorPosition + anchorOffset;
-                floorPoint = placedFloor.transform.position;
-                floorNormal = placedFloor.transform.up;
+                Vector3 observedNormal = placedFloor.transform.up;
+                Pose observed = ARSurfaceDetector.AlignToFloor(new Pose(position, mazeHeading),
+                    placedFloor.transform.position, observedNormal);
+                float observedOffset = observed.position.y - anchorPosition.y;
+                bool needsReseat = Mathf.Abs(observedOffset - floorHeightOffset) > 0.025f ||
+                    Vector3.Angle(floorNormal, observedNormal) > 2f;
+                float blend = needsReseat ? 1f : 1f - Mathf.Exp(-14f * Time.unscaledDeltaTime);
+                floorHeightOffset = Mathf.Lerp(floorHeightOffset, observedOffset, blend);
+                floorNormal = Vector3.Slerp(floorNormal, observedNormal, blend);
+                floorPoint = new Vector3(position.x, anchorPosition.y + floorHeightOffset, position.z);
             }
 
             Pose grounded = ARSurfaceDetector.AlignToFloor(new Pose(position, mazeHeading), floorPoint, floorNormal);

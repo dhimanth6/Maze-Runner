@@ -48,6 +48,13 @@ namespace MazeScape.Editor
             Require(wide != null && !wide.Matches(furnished) && Mathf.Approximately(wide.Layout.CellSize, 1.1f),
                 "A wider passage setting must replan the room at the new scale.");
             builder.BuildLayout(wide.Pose.position, wide.Pose.rotation, wide.Layout, seed);
+            Transform guides = builder.Root.Find("Open passage floor guides");
+            Require(guides != null && builder.Root.Find("Start beacon") != null && builder.Root.Find("Exit beacon") != null,
+                "The AR scene must render floor guidance and distinctive start and exit beacons.");
+            Mesh guideMesh = guides.GetComponent<MeshFilter>().sharedMesh;
+            Require(guideMesh.vertexCount == (2 * wide.Layout.CellCount - 1) * 4 &&
+                guideMesh.bounds.min.y > 0f && guideMesh.bounds.max.y < 0.01f,
+                "Guides should mark each active cell and each open passage a few millimetres over the floor.");
             Require(Vector3.Distance(builder.CellToWorld(Vector2Int.zero), builder.CellToWorld(Vector2Int.right)) > 1f,
                 "Larger passages must be expressed in world metres.");
             Require(builder.WorldToCell(builder.CellToWorld(wide.Layout.Start)) == wide.Layout.Start,
@@ -137,6 +144,9 @@ namespace MazeScape.Editor
             var normal = Quaternion.Euler(3f, 0f, -4f) * Vector3.up;
             Vector3 floorPoint = new Vector3(0f, -0.05f, 0f);
             Pose reference = ARSurfaceDetector.AlignToFloor(proposed, floorPoint, normal);
+            Require(Mathf.Approximately(reference.position.x, proposed.position.x) &&
+                Mathf.Approximately(reference.position.z, proposed.position.z),
+                "Correcting floor height must not drag the planned placement sideways.");
             RoomMazePlan plan = RoomMazePlanner.Create(reference, outline, Vector2.zero, 0.1f, _ => false, 42);
             Require(plan != null, "The tilted floor fixture must fit a maze.");
             builder.BuildLayout(plan.Pose.position, plan.Pose.rotation, plan.Layout, 42);

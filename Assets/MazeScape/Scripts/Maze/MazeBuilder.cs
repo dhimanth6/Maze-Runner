@@ -52,6 +52,8 @@ namespace MazeScape.Maze
                 BuildWalls(maze.transform, layout);
                 CreateMarker(maze.transform, layout, layout.Start, "StartMarker", new Color(0.09f, 0.80f, 0.98f));
                 CreateMarker(maze.transform, layout, layout.Goal, "ExitMarker", new Color(0.43f, 0.98f, 0.32f));
+                if (layout.IsRoomLayout)
+                    maze.AddComponent<RoomMazeGuides>().Build(layout);
             }
             catch
             {
@@ -173,7 +175,7 @@ namespace MazeScape.Maze
                 : new Vector3(thickness, height, cellSize);
             if (layout.IsRoomLayout)
                 MazeSurface.Apply(wall.GetComponent<Renderer>(),
-                    exterior ? new Color(0.07f, 0.29f, 0.47f) : new Color(0.08f, 0.46f, 0.57f),
+                    exterior ? new Color(0.09f, 0.38f, 0.57f) : new Color(0.09f, 0.59f, 0.66f),
                     wallBands: true);
         }
 

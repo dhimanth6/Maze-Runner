@@ -32,9 +32,14 @@ namespace MazeScape.AR
 
         public static Pose AlignToFloor(Pose pose, Vector3 floorPoint, Vector3 floorNormal)
         {
+            floorNormal = floorNormal.normalized;
+            if (floorNormal.y < 0.1f)
+                return pose;
             var plane = new Plane(floorNormal, floorPoint);
             Vector3 forward = Vector3.ProjectOnPlane(pose.rotation * Vector3.forward, floorNormal);
-            return new Pose(plane.ClosestPointOnPlane(pose.position), Quaternion.LookRotation(forward, floorNormal));
+            // Correct height without dragging the maze sideways as a plane's normal is refined.
+            Vector3 position = pose.position - Vector3.up * (plane.GetDistanceToPoint(pose.position) / floorNormal.y);
+            return new Pose(position, Quaternion.LookRotation(forward, floorNormal));
         }
 
         public float GetSurfaceArea(ARPlane p)
