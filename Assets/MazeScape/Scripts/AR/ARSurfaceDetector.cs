@@ -1,0 +1,48 @@
+using UnityEngine;
+using UnityEngine.XR.ARFoundation;
+using UnityEngine.XR.ARSubsystems;
+
+namespace MazeScape.AR
+{
+    [RequireComponent(typeof(ARPlaneManager))]
+    public class ARSurfaceDetector : MonoBehaviour
+    {
+        [SerializeField] float minimumCameraHeight = 0.65f;
+        [SerializeField] float maximumCameraHeight = 2.4f;
+        [SerializeField] float minimumArea = 0.25f;
+        ARPlaneManager planes;
+        void Awake() => planes = GetComponent<ARPlaneManager>();
+        public TrackableCollection<ARPlane> GetDetectedSurfaces() => planes.trackables;
+        public bool IsHorizontalSurface(ARPlane p) => p && !p.subsumedBy &&
+            p.trackingState == TrackingState.Tracking && p.alignment == PlaneAlignment.HorizontalUp;
+
+        public float GetSurfaceArea(ARPlane p)
+        {
+            var bounds = p.boundary;
+            float twiceArea = 0;
+            for (int i = 0, j = bounds.Length-1; i < bounds.Length; j = i++)
+                twiceArea += bounds[j].x * bounds[i].y - bounds[i].x * bounds[j].y;
+            return Mathf.Abs(twiceArea) / 2;
+        }
+
+        public bool IsSuitableSurface(ARPlane p, float cameraY)
+        {
+            if (!IsHorizontalSurface(p)) return false;
+            float height = cameraY - p.transform.position.y;
+            return height >= minimumCameraHeight && height <= maximumCameraHeight && GetSurfaceArea(p) >= minimumArea;
+        }
+
+        public ARPlane FindLargestSurface(float cameraY)
+        {
+            ARPlane largest = null;
+            float best = 0;
+            foreach (var p in GetDetectedSurfaces())
+            {
+                if (!IsSuitableSurface(p, cameraY)) continue;
+                float area = GetSurfaceArea(p);
+                if (area > best) { best = area; largest = p; }
+            }
+            return largest;
+        }
+    }
+}
