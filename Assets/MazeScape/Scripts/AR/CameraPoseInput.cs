@@ -16,8 +16,11 @@ namespace MazeScape.AR
         }
         static InputActionProperty Binding(string name, string control, string hmd, string handheld)
         {
-            var action = new InputAction(name, binding: "<XRHMD>/" + hmd, expectedControlType: control);
-            action.AddBinding("<HandheldARInputDevice>/" + handheld);
+            var action = new InputAction(name, expectedControlType: control);
+            if (!Application.isMobilePlatform)
+                action.AddBinding("<XRHMD>/" + hmd);
+            if (handheld != "trackingState")
+                action.AddBinding("<HandheldARInputDevice>/" + handheld);
             return new InputActionProperty(action);
         }
     }

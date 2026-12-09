@@ -11,6 +11,7 @@ namespace MazeScape.Gameplay
         private const float MaxSampleGapSeconds = 0.35f;
 
         private bool hasSample;
+        private float cellSize = MazeSettings.CellSize;
 
         public Vector3 WorldPosition { get; private set; }
         public Vector2 GridPosition { get; private set; }
@@ -31,7 +32,8 @@ namespace MazeScape.Gameplay
             WorldPosition = worldPosition;
             GridPosition = grid;
             IsInsideMaze = MazeMovementValidator.IsInside(builder.Layout, grid);
-            MovementDistance = Vector2.Distance(PreviousGridPosition, grid) * MazeSettings.CellSize;
+            cellSize = builder.Layout.CellSize;
+            MovementDistance = Vector2.Distance(PreviousGridPosition, grid) * cellSize;
             float measuredInterval = Mathf.Min(seconds, MaxSampleGapSeconds);
             IsJump = MovementDistance > JumpAllowanceMetres + measuredInterval * MaxSpeedMetresPerSecond;
             hasSample = true;
@@ -40,7 +42,7 @@ namespace MazeScape.Gameplay
 
         public bool IsJitter => MovementDistance < JitterMetres
             && CurrentCell == Vector2Int.FloorToInt(LastValidGridPosition)
-            && Vector2.Distance(GridPosition, LastValidGridPosition) * MazeSettings.CellSize < JitterMetres;
+            && Vector2.Distance(GridPosition, LastValidGridPosition) * cellSize < JitterMetres;
 
         public void Accept(Vector2 position) => LastValidGridPosition = position;
 

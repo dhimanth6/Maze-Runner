@@ -46,6 +46,7 @@ namespace MazeScape.AR
         int generation;
         string error;
         float nextScan;
+        float? roomHeading;
         internal ARRoomGame Room { get; private set; }
         IMazeBuilder Builder => builderComponent as IMazeBuilder;
         public Vector2 AimPoint => touchAim ?? arCamera.pixelRect.center;
@@ -62,7 +63,20 @@ namespace MazeScape.AR
         }
 
         public void SelectSize(int size) { if (!Busy && !Placed) Size = Mathf.Clamp(size, 3, 5); }
-        public void AimAt(Vector2? screenPoint) { if (!Busy && !Placed) touchAim = screenPoint; }
+        public void AimAt(Vector2? screenPoint)
+        {
+            if (!Busy && !Placed)
+            {
+                touchAim = screenPoint;
+                RefreshRoom();
+            }
+        }
+
+        internal void RefreshRoom()
+        {
+            Fits = false;
+            nextScan = 0f;
+        }
 
         public bool TryGetPlacementPose(out Pose hitPose, out ARPlane plane)
         {
@@ -74,21 +88,38 @@ namespace MazeScape.AR
             {
                 var target = planes.GetPlane(hit.trackableId);
                 if (!surfaces.IsSuitableSurface(target, arCamera.transform.position.y)) continue;
-                if (Room != null && plane != null && hit.pose.position.y >= hitPose.position.y)
-                    continue;
-                var forward = Vector3.ProjectOnPlane(arCamera.transform.forward, Vector3.up);
-                if (forward.sqrMagnitude < 0.0001f)
-                    forward = Vector3.Cross(arCamera.transform.right, Vector3.up);
-                float heading = Quaternion.LookRotation(forward).eulerAngles.y;
-                if (Room != null)
-                    heading = Mathf.Round(heading / 15f) * 15f;
-                var yaw = Quaternion.Euler(0f, heading + 90f * preview.QuarterTurns, 0f);
-                hitPose = new Pose(hit.pose.position, yaw);
+                if (Room != null && plane != null)
+                {
+                    bool isFloor = (target.classifications & PlaneClassifications.Floor) != 0;
+                    bool currentIsFloor = (plane.classifications & PlaneClassifications.Floor) != 0;
+                    if ((!isFloor && currentIsFloor) ||
+                        (isFloor == currentIsFloor && hit.pose.position.y >= hitPose.position.y))
+                        continue;
+                }
+                hitPose = new Pose(hit.pose.position, Quaternion.identity);
                 plane = target;
                 if (Room == null)
-                    return true;
+                    break;
             }
-            return plane != null;
+            if (!plane)
+                return false;
+
+            float heading = LevelRotation(arCamera.transform.forward, arCamera.transform.right, 0f).eulerAngles.y;
+            if (Room != null)
+                roomHeading ??= Mathf.Round(heading / 15f) * 15f;
+            float adjusted = (roomHeading ?? heading) + (Room?.YawOffset ?? 0f) + 90f * preview.QuarterTurns;
+            hitPose = new Pose(hitPose.position, Quaternion.Euler(0f, adjusted, 0f));
+            return true;
+        }
+
+        public static Quaternion LevelRotation(Vector3 forward, Vector3 right, float turn)
+        {
+            Vector3 level = Vector3.ProjectOnPlane(forward, Vector3.up);
+            if (level.sqrMagnitude < 0.0001f)
+                level = Vector3.Cross(right, Vector3.up);
+            if (level.sqrMagnitude < 0.0001f)
+                level = Vector3.forward;
+            return Quaternion.LookRotation(level, Vector3.up) * Quaternion.Euler(0f, turn, 0f);
         }
 
         void Update()
@@ -115,8 +146,8 @@ namespace MazeScape.AR
             {
                 Room.ShowPlan(Room.Scan(candidate, pose, seed));
                 Fits = Room.Preview != null;
-                Message = Fits ? $"Room fit · {Room.Preview.Layout.CellCount} walkable cells." :
-                    "Scan more floor or aim at a larger connected clear area.";
+                Message = Fits ? $"{Room.Preview.Layout.CellCount} walkable cells. Check the outline before placing." :
+                    "Aim at clear floor and scan slowly. Try Compact if space is tight.";
                 return;
             }
             int fit = MazeFootprintValidator.GetRecommendedDifficulty(candidate, pose, Size, Margin, corners, planeCorners);
@@ -152,9 +183,9 @@ namespace MazeScape.AR
             RefreshPreview();
         }
 
-        internal void ClearRoomObstacles()
+        internal void UndoRoomObstacle()
         {
-            Room.ClearMarks();
+            Room.UndoMark();
             RefreshPreview();
         }
 
@@ -163,15 +194,11 @@ namespace MazeScape.AR
             if (!isActiveAndEnabled || !areaChecked || Busy || Placed || anchors.Pending) return;
             error = null;
             tracking.Refresh();
-            RoomMazePlan previous = Room?.Preview;
-            RefreshPreview();
-            if (!Fits) return;
+            if (Room == null)
+                RefreshPreview();
             RoomMazePlan plan = Room?.Preview;
-            if (plan != null && !plan.Matches(previous))
-            {
-                error = "The scan updated. Check the new outline and tap Place again.";
+            if (!Fits || !tracking.IsTracking || (Room != null && plan == null))
                 return;
-            }
             var selected = pose;
             var surface = candidate;
             int request = generation;
@@ -188,7 +215,7 @@ namespace MazeScape.AR
                     throw new InvalidOperationException("Floor or tracking changed. Recheck placement.");
                 if (plan != null)
                 {
-                    if (!plan.Matches(Room.Scan(surface, selected, seed)))
+                    if (!Room.StillFits(surface, plan))
                         throw new InvalidOperationException("The scanned space changed. Check the outline and place again.");
                     root = Room.Build(plan);
                 }
@@ -242,15 +269,24 @@ namespace MazeScape.AR
         }
         public void ClearPlacement()
         {
+            ClearPlacement(false);
+        }
+        internal void ClearPlacement(bool keepScan)
+        {
             generation++;
             ClearContent();
             anchors.Clear();
             Fits = Busy = Placed = false;
             SelectedPose = default;
             error = null;
-            touchAim = null;
-            Room?.ClearMarks();
-            preview.ResetRotation();
+            if (!keepScan)
+            {
+                touchAim = null;
+                roomHeading = null;
+                Room?.ResetEdits();
+                preview.ResetRotation();
+            }
+            RefreshRoom();
             preview.HidePreview();
         }
     }

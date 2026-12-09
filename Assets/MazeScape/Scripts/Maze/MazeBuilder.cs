@@ -50,8 +50,8 @@ namespace MazeScape.Maze
             try
             {
                 BuildWalls(maze.transform, layout);
-                CreateMarker(maze.transform, layout.Start, "StartMarker", Color.cyan);
-                CreateMarker(maze.transform, layout.Goal, "ExitMarker", Color.green);
+                CreateMarker(maze.transform, layout, layout.Start, "StartMarker", new Color(0.09f, 0.80f, 0.98f));
+                CreateMarker(maze.transform, layout, layout.Goal, "ExitMarker", new Color(0.43f, 0.98f, 0.32f));
             }
             catch
             {
@@ -82,14 +82,14 @@ namespace MazeScape.Maze
         public Vector2 GridPosition(Vector3 worldPosition)
         {
             Vector3 local = RequireRoot().InverseTransformPoint(worldPosition);
-            return new Vector2(local.x, local.z) / MazeSettings.CellSize + Vector2.one * 0.5f;
+            return new Vector2(local.x, local.z) / Layout.CellSize + Vector2.one * 0.5f;
         }
 
         public Vector2Int Cell(Vector2 gridPosition) => Vector2Int.FloorToInt(gridPosition);
 
         public Vector2Int WorldToCell(Vector3 worldPosition) => Cell(GridPosition(worldPosition));
 
-        public Vector3 CellToWorld(Vector2Int cell) => RequireRoot().TransformPoint(LocalCenter(cell));
+        public Vector3 CellToWorld(Vector2Int cell) => RequireRoot().TransformPoint(LocalCenter(cell, Layout.CellSize));
 
         public List<Vector2Int> FindPath(Vector2Int start, Vector2Int goal)
         {
@@ -126,9 +126,9 @@ namespace MazeScape.Maze
                 UnityEngine.Object.DestroyImmediate(root.gameObject);
         }
 
-        private static Vector3 LocalCenter(Vector2Int cell)
+        private static Vector3 LocalCenter(Vector2Int cell, float cellSize)
         {
-            return new Vector3(cell.x, 0f, cell.y) * MazeSettings.CellSize;
+            return new Vector3(cell.x, 0f, cell.y) * cellSize;
         }
 
         private static void BuildWalls(Transform root, MazeLayout layout)
@@ -155,8 +155,9 @@ namespace MazeScape.Maze
             if (!layout.HasWall(cell, direction))
                 return;
 
-            const float cellSize = MazeSettings.CellSize;
-            const float thickness = MazeSettings.WallThickness;
+            float cellSize = layout.CellSize;
+            float thickness = layout.IsRoomLayout ? 0.075f : MazeSettings.WallThickness;
+            float height = layout.IsRoomLayout ? 0.65f : WallHeight;
             Vector2Int offset = MazeLayout.Offset(direction);
             bool exterior = !layout.Inside(cell + offset);
             float distance = exterior ? (cellSize - thickness) * 0.5f : cellSize * 0.5f;
@@ -165,23 +166,25 @@ namespace MazeScape.Maze
             GameObject wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
             wall.name = $"Wall_{cell.x}_{cell.y}_{direction}";
             wall.transform.SetParent(root, false);
-            wall.transform.localPosition = LocalCenter(cell) + outward * distance + Vector3.up * (WallHeight * 0.5f);
+            wall.transform.localPosition = LocalCenter(cell, cellSize) + outward * distance + Vector3.up * (height * 0.5f);
             wall.transform.localScale = offset.x == 0
-                ? new Vector3(cellSize, WallHeight, thickness)
-                : new Vector3(thickness, WallHeight, cellSize);
+                ? new Vector3(cellSize, height, thickness)
+                : new Vector3(thickness, height, cellSize);
+            if (layout.IsRoomLayout)
+                MazeSurface.Apply(wall.GetComponent<Renderer>(), exterior ? new Color(0.04f, 0.36f, 0.56f) :
+                    new Color(0.05f, 0.59f, 0.68f));
         }
 
-        private static void CreateMarker(Transform root, Vector2Int cell, string name, Color color)
+        private static void CreateMarker(Transform root, MazeLayout layout, Vector2Int cell, string name, Color color)
         {
             GameObject marker = GameObject.CreatePrimitive(PrimitiveType.Cube);
             marker.name = name;
             marker.transform.SetParent(root, false);
-            marker.transform.localPosition = LocalCenter(cell) + Vector3.up * (MarkerHeight * 0.5f);
-            marker.transform.localScale = new Vector3(0.32f, MarkerHeight, 0.32f);
+            float side = layout.CellSize * (layout.IsRoomLayout ? 0.53f : 0.4f);
+            marker.transform.localPosition = LocalCenter(cell, layout.CellSize) + Vector3.up * (MarkerHeight * 0.5f);
+            marker.transform.localScale = new Vector3(side, MarkerHeight, side);
             marker.GetComponent<Collider>().enabled = false;
-            var tint = new MaterialPropertyBlock();
-            tint.SetColor("_Color", color);
-            marker.GetComponent<Renderer>().SetPropertyBlock(tint);
+            MazeSurface.Apply(marker.GetComponent<Renderer>(), color);
         }
     }
 }

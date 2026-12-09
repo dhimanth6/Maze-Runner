@@ -40,7 +40,7 @@ namespace MazeScape.AR
             HidePreview();
             transform.SetPositionAndRotation(pose.position + Vector3.up * 0.015f, pose.rotation);
             int edgeIndex = 0;
-            float half = MazeSettings.CellSize * 0.5f;
+            float half = layout.CellSize * 0.5f;
             for (int z = 0; z < layout.Size; z++)
             for (int x = 0; x < layout.Size; x++)
             {
@@ -67,7 +67,7 @@ namespace MazeScape.AR
                     }
 
                     LineRenderer current = roomEdges[edgeIndex++];
-                    Vector3 center = new Vector3(x, 0f, z) * MazeSettings.CellSize + new Vector3(offset.x, 0f, offset.y) * half;
+                    Vector3 center = new Vector3(x, 0f, z) * layout.CellSize + new Vector3(offset.x, 0f, offset.y) * half;
                     Vector3 tangent = new Vector3(offset.y, 0f, -offset.x) * half;
                     current.SetPosition(0, center - tangent);
                     current.SetPosition(1, center + tangent);

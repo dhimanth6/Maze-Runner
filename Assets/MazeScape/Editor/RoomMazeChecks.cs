@@ -5,6 +5,7 @@ using MazeScape.Gameplay;
 using MazeScape.Maze;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.XR.ARSubsystems;
 
 namespace MazeScape.Editor
 {
@@ -13,6 +14,7 @@ namespace MazeScape.Editor
         [MenuItem("MazeScape/Run Room Maze Checks")]
         public static void Run()
         {
+            CheckFloorOrientation();
             var floor = new[]
             {
                 new Vector2(0, 0), new Vector2(5, 0), new Vector2(5, 2.45f),
@@ -40,6 +42,18 @@ namespace MazeScape.Editor
                 split.Layout.CellCount < clear.Layout.CellCount, "Keep one connected component when obstacles divide the floor.");
 
             using var builder = new MazeBuilder();
+            RoomMazePlan wide = RoomMazePlanner.Create(reference, floor, entry, clearance, Chair, seed, 1.1f);
+            Require(wide != null && !wide.Matches(furnished) && Mathf.Approximately(wide.Layout.CellSize, 1.1f),
+                "A wider passage setting must replan the room at the new scale.");
+            builder.BuildLayout(wide.Pose.position, wide.Pose.rotation, wide.Layout, seed);
+            Require(Vector3.Distance(builder.CellToWorld(Vector2Int.zero), builder.CellToWorld(Vector2Int.right)) > 1f,
+                "Larger passages must be expressed in world metres.");
+            Require(builder.WorldToCell(builder.CellToWorld(wide.Layout.Start)) == wide.Layout.Start,
+                "Camera coordinates must use the selected passage width.");
+            foreach (Renderer renderer in builder.Root.GetComponentsInChildren<Renderer>())
+                Require(renderer.sharedMaterial.shader.name == "MazeScape/Solid Surface",
+                    "Room walls and markers must use the dedicated device shader.");
+
             builder.BuildLayout(furnished.Pose.position, furnished.Pose.rotation, furnished.Layout, seed);
             MazeLayout layout = builder.Layout;
             Require(MazeValidator.Validate(layout).IsPerfect, "All retained cells should be connected without loops.");
@@ -74,6 +88,21 @@ namespace MazeScape.Editor
             }
 
             Debug.Log($"Room maze checks passed. Scanned floor {clear.Layout.CellCount} cells, with chair {layout.CellCount} cells.");
+        }
+
+        private static void CheckFloorOrientation()
+        {
+            Require(ARSurfaceDetector.IsLevelFloor(PlaneAlignment.HorizontalUp, Vector3.up, PlaneClassifications.Floor),
+                "A level classified floor must be accepted.");
+            Require(!ARSurfaceDetector.IsLevelFloor(PlaneAlignment.Vertical, Vector3.forward, PlaneClassifications.WallFace) &&
+                !ARSurfaceDetector.IsLevelFloor(PlaneAlignment.HorizontalUp, Vector3.forward, PlaneClassifications.None),
+                "Reject both classified walls and vertical normals reported as horizontal.");
+            Require(!ARSurfaceDetector.IsLevelFloor(PlaneAlignment.HorizontalUp, Vector3.up, PlaneClassifications.Seat),
+                "A horizontal seat must not be treated as a floor.");
+            Quaternion yaw = ARPlacementController.LevelRotation(Vector3.down, Vector3.right, 30f);
+            Require(Vector3.Dot(yaw * Vector3.up, Vector3.up) > 0.999f &&
+                Quaternion.Angle(yaw, Quaternion.Euler(0f, 30f, 0f)) < 0.1f,
+                "Looking straight down and rotating the preview must keep the maze level.");
         }
 
         private static void Require(bool condition, string message)

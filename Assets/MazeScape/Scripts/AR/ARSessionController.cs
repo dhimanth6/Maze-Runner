@@ -2,6 +2,7 @@ using System.Collections;
 using UnityEngine;
 using UnityEngine.XR.ARFoundation;
 using UnityEngine.InputSystem;
+using UnityEngine.XR.ARKit;
 
 namespace MazeScape.AR
 {
@@ -15,6 +16,7 @@ namespace MazeScape.AR
         bool safe;
         bool recovering;
         Rect panel;
+        internal bool Resetting => resetting;
         void Awake()
         {
             placement = GetComponent<ARPlacementController>();
@@ -23,6 +25,11 @@ namespace MazeScape.AR
         }
         void OnEnable() => tracking.OnTrackingChanged += TrackingChanged;
         void OnDisable() => tracking.OnTrackingChanged -= TrackingChanged;
+        void Start()
+        {
+            if (session.subsystem is ARKitSessionSubsystem arkit && arkit.requestedWorldAlignment != ARWorldAlignment.Gravity)
+                arkit.requestedWorldAlignment = ARWorldAlignment.Gravity;
+        }
         void TrackingChanged(bool active)
         {
             if (active) return;
@@ -55,7 +62,8 @@ namespace MazeScape.AR
             var touch = Touchscreen.current;
             if (touch == null || !touch.primaryTouch.press.wasPressedThisFrame) return;
             var p = touch.primaryTouch.position.ReadValue();
-            if (!panel.Contains(new Vector2(p.x, Screen.height-p.y)))
+            bool covered = placement.Room != null ? placement.Room.Covers(p) : panel.Contains(new Vector2(p.x, Screen.height-p.y));
+            if (!covered && !resetting)
             {
                 safe = false;
                 placement.AimAt(p);
@@ -64,6 +72,9 @@ namespace MazeScape.AR
 
         void OnGUI()
         {
+            if (placement.Room != null)
+                return;
+
             if (!placement.Placed && !placement.Busy)
             {
                 var point = placement.AimPoint;
@@ -74,32 +85,15 @@ namespace MazeScape.AR
             var original = GUI.matrix;
             GUI.matrix = Matrix4x4.Scale(new Vector3(scale,scale,1));
             float width = Mathf.Min(420, Screen.width / scale - 20);
-            var area = new Rect(10, 10, width, placement.Room == null ? 228 : 275);
+            var area = new Rect(10, 10, width, 228);
             panel = new Rect(area.x*scale, area.y*scale, width*scale, area.height*scale);
             GUILayout.BeginArea(area, GUI.skin.box);
             GUILayout.Label($"MazeScape AR   |   Tracking: {tracking.Status}");
             GUILayout.Label(resetting ? "Resetting the AR session…" : placement.Feedback ?? "Scanning…");
             if (placement.Placed)
             {
-                if (placement.Room != null) placement.Room.DrawRunControls();
-                else if (!tracking.IsTracking) GUILayout.Label("Tracking interrupted. Stop moving.");
+                if (!tracking.IsTracking) GUILayout.Label("Tracking interrupted. Stop moving.");
                 else if (recovering && GUILayout.Button("I have returned to a safe position")) recovering = false;
-            }
-            else if (placement.Room != null)
-            {
-                GUI.enabled = !resetting && !placement.Busy && tracking.IsTracking;
-                GUILayout.Label(placement.Room.ObstacleStatus);
-                GUILayout.BeginHorizontal();
-                if (GUILayout.Button("Mark obstacle at aim")) placement.MarkRoomObstacle();
-                if (GUILayout.Button("Clear marks")) placement.ClearRoomObstacles();
-                GUILayout.EndHorizontal();
-                GUILayout.BeginHorizontal();
-                if (GUILayout.Button("Rotate 90°")) placement.preview.RotatePreview();
-                if (GUILayout.Button("Aim at centre")) placement.AimAt(null);
-                GUILayout.EndHorizontal();
-                GUILayout.Label("Aim next to furniture to mark it. Check the outlined path is clear.");
-                GUI.enabled = GUI.enabled && placement.Fits;
-                if (GUILayout.Button("Place maze")) placement.ConfirmPlacement(true);
             }
             else
             {

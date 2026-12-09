@@ -18,12 +18,15 @@ namespace MazeScape.Maze
         {
         }
 
-        internal MazeLayout(int size, HashSet<Vector2Int> activeCells, Vector2Int start)
+        internal MazeLayout(int size, HashSet<Vector2Int> activeCells, Vector2Int start, float cellSize = MazeSettings.CellSize)
         {
             if (size < 2)
                 throw new ArgumentOutOfRangeException(nameof(size));
+            if (!float.IsFinite(cellSize) || cellSize <= 0f)
+                throw new ArgumentOutOfRangeException(nameof(cellSize));
 
             Size = size;
+            CellSize = cellSize;
             Start = start;
             IsRoomLayout = activeCells != null;
             Goal = new Vector2Int(Size - 1, Size - 1);
@@ -47,6 +50,7 @@ namespace MazeScape.Maze
         public int Size { get; }
         public int? GenerationSeed { get; internal set; }
         public int CellCount { get; }
+        public float CellSize { get; }
         public bool IsRoomLayout { get; }
         public Vector2Int Start { get; }
         public Vector2Int Goal { get; internal set; }

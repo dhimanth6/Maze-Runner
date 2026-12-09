@@ -11,10 +11,24 @@ namespace MazeScape.AR
         [SerializeField] float maximumCameraHeight = 2.4f;
         [SerializeField] float minimumArea = 0.25f;
         ARPlaneManager planes;
-        void Awake() => planes = GetComponent<ARPlaneManager>();
+        void Awake()
+        {
+            planes = GetComponent<ARPlaneManager>();
+            planes.requestedDetectionMode = PlaneDetectionMode.Horizontal;
+        }
         public TrackableCollection<ARPlane> GetDetectedSurfaces() => planes.trackables;
         public bool IsHorizontalSurface(ARPlane p) => p && !p.subsumedBy &&
-            p.trackingState == TrackingState.Tracking && p.alignment == PlaneAlignment.HorizontalUp;
+            p.trackingState == TrackingState.Tracking && IsLevelFloor(p.alignment, p.transform.up, p.classifications);
+
+        public static bool IsLevelFloor(PlaneAlignment alignment, Vector3 normal, PlaneClassifications classification)
+        {
+            const PlaneClassifications rejected = PlaneClassifications.Ceiling | PlaneClassifications.Table |
+                PlaneClassifications.SeatOfAnyType | PlaneClassifications.WallFace |
+                PlaneClassifications.InnerWallFace | PlaneClassifications.InvisibleWallFace |
+                PlaneClassifications.WallArt | PlaneClassifications.DoorFrame | PlaneClassifications.WindowFrame;
+            return alignment == PlaneAlignment.HorizontalUp && Vector3.Dot(normal.normalized, Vector3.up) >= 0.985f &&
+                (classification & rejected) == 0;
+        }
 
         public float GetSurfaceArea(ARPlane p)
         {
@@ -39,8 +53,14 @@ namespace MazeScape.AR
             foreach (var p in GetDetectedSurfaces())
             {
                 if (!IsSuitableSurface(p, cameraY)) continue;
+                bool isFloor = (p.classifications & PlaneClassifications.Floor) != 0;
+                bool bestIsFloor = largest && (largest.classifications & PlaneClassifications.Floor) != 0;
                 float area = GetSurfaceArea(p);
-                if (area > best) { best = area; largest = p; }
+                if ((isFloor && !bestIsFloor) || (isFloor == bestIsFloor && area > best))
+                {
+                    best = area;
+                    largest = p;
+                }
             }
             return largest;
         }
