@@ -34,7 +34,9 @@ namespace MazeScape.AR
             {
                 var result = await manager.TryAddAnchorAsync(pose);
                 // A provider can return a pose before ARAnchorManager consumes its added event.
-                while (result.value && result.value.pending && manager && manager.isActiveAndEnabled)
+                float deadline = Time.realtimeSinceStartup + 5f;
+                while (current == generation && Time.realtimeSinceStartup < deadline &&
+                    result.value && result.value.pending && manager && manager.isActiveAndEnabled)
                     await Awaitable.NextFrameAsync();
                 #if UNITY_EDITOR
                 if (delayNext)
@@ -43,7 +45,7 @@ namespace MazeScape.AR
                     await Awaitable.WaitForSecondsAsync(4);
                 }
 #endif
-                if (!result.status.IsSuccess() || !result.value)
+                if (!result.status.IsSuccess() || !result.value || result.value.pending)
                 {
                     Remove(result.value);
                     return null;

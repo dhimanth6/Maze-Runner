@@ -232,11 +232,11 @@ namespace MazeScape.AR
         {
             Transform root = builder.Root;
             placedFloor = floor;
-            anchorOffset = root.position - root.parent.position;
-            mazeHeading = root.rotation;
-            lastGroundedOffset = anchorOffset;
+            anchorOffset = root.localPosition;
+            mazeHeading = root.localRotation;
+            lastGroundedOffset = root.position - root.parent.position;
             floorNormal = root.up;
-            floorHeightOffset = anchorOffset.y;
+            floorHeightOffset = lastGroundedOffset.y;
             int cells = builder.Layout.CellCount;
             game.BeginPlacedMaze(cells < 12 ? MazeDifficulty.Easy : cells < 20 ? MazeDifficulty.Normal : MazeDifficulty.Hard);
         }
@@ -276,12 +276,13 @@ namespace MazeScape.AR
                 placedFloor = placedFloor.subsumedBy;
 
             Vector3 anchorPosition = root.parent.position;
-            Vector3 position = anchorPosition + anchorOffset;
+            Vector3 position = root.parent.TransformPoint(anchorOffset);
+            Quaternion heading = root.parent.rotation * mazeHeading;
             Vector3 floorPoint = anchorPosition + lastGroundedOffset;
             if (surfaces.IsHorizontalSurface(placedFloor))
             {
                 Vector3 observedNormal = placedFloor.transform.up;
-                Pose observed = ARSurfaceDetector.AlignToFloor(new Pose(position, mazeHeading),
+                Pose observed = ARSurfaceDetector.AlignToFloor(new Pose(position, heading),
                     placedFloor.transform.position, observedNormal);
                 float observedOffset = observed.position.y - anchorPosition.y;
                 bool needsReseat = Mathf.Abs(observedOffset - floorHeightOffset) > 0.025f ||
@@ -292,7 +293,7 @@ namespace MazeScape.AR
                 floorPoint = new Vector3(position.x, anchorPosition.y + floorHeightOffset, position.z);
             }
 
-            Pose grounded = ARSurfaceDetector.AlignToFloor(new Pose(position, mazeHeading), floorPoint, floorNormal);
+            Pose grounded = ARSurfaceDetector.AlignToFloor(new Pose(position, heading), floorPoint, floorNormal);
             lastGroundedOffset = grounded.position - anchorPosition;
             root.SetPositionAndRotation(grounded.position, grounded.rotation);
         }

@@ -70,22 +70,25 @@ namespace MazeScape.AR
             actions = Dock("Maze controls", false);
             setup = Group("Placement controls", actions);
             editControls = setup.gameObject.AddComponent<CanvasGroup>();
-            RectTransform sizes = Row(setup, "Passage width");
+            var options = Group("Layout options", setup);
+            RectTransform sizes = Row(options, "Passage width");
             AddButton(sizes, "Compact", () => room.SetWidth(0.8f));
             AddButton(sizes, "Standard", () => room.SetWidth(0.95f));
             AddButton(sizes, "Wide", () => room.SetWidth(1.1f));
 
-            RectTransform layout = Row(setup, "Layout");
+            RectTransform layout = Row(options, "Layout");
             AddButton(layout, "Rotate left", () => room.Rotate(-15f));
             AddButton(layout, "Rotate right", () => room.Rotate(15f));
             AddButton(layout, "New layout", room.NewLayout);
 
-            RectTransform obstacles = Row(setup, "Obstacle controls");
+            RectTransform obstacles = Row(options, "Obstacle controls");
             AddButton(obstacles, "Mark obstacle", placement.MarkRoomObstacle);
             undo = AddButton(obstacles, "Undo mark", placement.UndoRoomObstacle);
             AddButton(obstacles, "Centre aim", () => placement.AimAt(null));
             RectTransform confirm = Row(setup, "Confirm placement");
-            place = AddButton(confirm, "Place on clear floor", () => placement.ConfirmPlacement(true), true);
+            AddButton(confirm, "Layout options", () => options.gameObject.SetActive(!options.gameObject.activeSelf));
+            options.gameObject.SetActive(false);
+            place = AddButton(confirm, "Place", () => placement.ConfirmPlacement(true), true);
             AddButton(confirm, "Rescan room", arSession.ResetExperience);
 
             run = Group("Run controls", actions);

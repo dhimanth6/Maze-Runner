@@ -46,6 +46,7 @@ namespace MazeScape.AR
         int generation;
         string error;
         float nextScan;
+        float plannedFloorArea;
         float? roomHeading;
         internal ARRoomGame Room { get; private set; }
         IMazeBuilder Builder => builderComponent as IMazeBuilder;
@@ -75,6 +76,7 @@ namespace MazeScape.AR
         internal void RefreshRoom()
         {
             Fits = false;
+            Room?.ShowPlan(null);
             nextScan = 0f;
         }
 
@@ -134,7 +136,27 @@ namespace MazeScape.AR
         {
             nextScan = Time.unscaledTime + 0.35f;
             Fits = false;
-            if (!TryGetPlacementPose(out pose, out candidate))
+            bool hit = TryGetPlacementPose(out Pose nextPose, out ARPlane nextPlane);
+            while (candidate && candidate.subsumedBy)
+                candidate = candidate.subsumedBy;
+            if (Room?.Preview is RoomMazePlan previous && tracking.IsTracking &&
+                (!hit || nextPlane == candidate) && surfaces.IsSuitableSurface(candidate, arCamera.transform.position.y))
+            {
+                Pose grounded = ARSurfaceDetector.AlignToFloor(previous.Pose, candidate.transform.position, candidate.transform.up);
+                var retained = new RoomMazePlan(grounded, previous.Layout);
+                // Let a growing scan add passages while keeping small boundary refinements stable.
+                bool expanded = hit && surfaces.GetSurfaceArea(candidate) >= plannedFloorArea + previous.Layout.CellSize * previous.Layout.CellSize;
+                if (!expanded && Room.StillFits(candidate, retained))
+                {
+                    Room.ShowPlan(retained);
+                    Fits = true;
+                    Message = "Check the outlined floor, then tap Place.";
+                    return;
+                }
+            }
+            pose = nextPose;
+            candidate = nextPlane;
+            if (!hit)
             {
                 if (Room != null)
                     Room.ShowPlan(null);
@@ -146,6 +168,7 @@ namespace MazeScape.AR
             }
             if (Room != null)
             {
+                plannedFloorArea = surfaces.GetSurfaceArea(candidate);
                 Room.ShowPlan(Room.Scan(candidate, pose, seed));
                 Fits = Room.Preview != null;
                 Message = Fits ? $"{Room.Preview.Layout.CellCount} walkable cells. Check the outline before placing." :
@@ -182,13 +205,13 @@ namespace MazeScape.AR
                 return;
 
             Room.MarkObstacle(position);
-            RefreshPreview();
+            RefreshRoom();
         }
 
         internal void UndoRoomObstacle()
         {
             Room.UndoMark();
-            RefreshPreview();
+            RefreshRoom();
         }
 
         public async void ConfirmPlacement(bool areaChecked)
@@ -212,6 +235,8 @@ namespace MazeScape.AR
                 var anchor = await anchors.Request(plan?.Pose ?? selected);
                 if (!this || request != generation) return;
                 if (!anchor) throw new InvalidOperationException("Anchor unavailable. Check the XR provider and retry.");
+                while (surface && surface.subsumedBy)
+                    surface = surface.subsumedBy;
                 if (ARSession.state != ARSessionState.SessionTracking ||
                     !surfaces.IsSuitableSurface(surface, arCamera.transform.position.y))
                     throw new InvalidOperationException("Floor or tracking changed. Recheck placement.");

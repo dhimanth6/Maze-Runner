@@ -17,6 +17,11 @@ namespace MazeScape.Editor
         {
             EditorApplication.playModeStateChanged += state =>
             {
+                if (state == PlayModeStateChange.EnteredPlayMode && SessionState.GetBool("MazeScape.VerifyRoom", false))
+                {
+                    SessionState.SetBool("MazeScape.VerifyRoom", false);
+                    EditorCoroutineUtility.StartCoroutineOwnerless(VerifyRoom());
+                }
                 if (state == PlayModeStateChange.EnteredPlayMode &&
                     SessionState.GetBool("MazeScape.VerifyNextPlay", false))
                 {
@@ -63,6 +68,62 @@ namespace MazeScape.Editor
             Require(false,"fitted floor after simulated scan");
         }
 
+        [MenuItem("MazeScape/Run room placement simulation")]
+        public static void StartRoom()
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode ||
+                !UnityEditor.SceneManagement.EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+            SessionState.SetBool("MazeScape.VerifyRoom", true);
+            UnityEditor.SceneManagement.EditorSceneManager.OpenScene("Assets/MazeScape/Scenes/RoomMaze.unity");
+            EditorApplication.EnterPlaymode();
+        }
+
+        static IEnumerator VerifyRoom()
+        {
+            var check = PlaceRoom();
+            while (true)
+            {
+                bool more;
+                try { more = check.MoveNext(); }
+                catch (Exception error)
+                {
+                    Debug.LogException(error);
+                    if (Application.isBatchMode) EditorApplication.Exit(1);
+                    yield break;
+                }
+                if (!more) break;
+                yield return check.Current;
+            }
+            Debug.Log("Room placement simulation passed.");
+            if (Application.isBatchMode) EditorApplication.Exit(0);
+        }
+
+        static IEnumerator PlaceRoom()
+        {
+            yield return new EditorWaitForSeconds(1.5f);
+            var placement = Object.FindAnyObjectByType<ARPlacementController>();
+            var camera = Object.FindAnyObjectByType<SimulationCameraPoseProvider>();
+            Require(placement && camera, "room scene and simulation camera available");
+            var scan = Scan(placement, camera);
+            while (scan.MoveNext()) yield return scan.Current;
+            var preview = placement.preview.transform;
+            var position = preview.position;
+            var heading = preview.rotation;
+            camera.transform.rotation = Quaternion.Euler(-50f, 90f, 0f);
+            yield return new EditorWaitForSeconds(0.8f);
+            Require(placement.Fits && Vector3.Distance(preview.position, position) < 0.03f &&
+                Quaternion.Angle(preview.rotation, heading) < 1f, "looking away preserves the fitted floor preview");
+            Transform root = null;
+            placement.OnMazePlaced += (maze, size, seed) => root = maze;
+            var place = GameObject.Find("Place")?.GetComponent<UnityEngine.UI.Button>();
+            Require(place && place.IsInteractable(), "Place button stays enabled while looking away");
+            place.onClick.Invoke();
+            float deadline = Time.realtimeSinceStartup + 10f;
+            while (placement.Busy && Time.realtimeSinceStartup < deadline) yield return null;
+            Require(placement.Placed && root && root.parent.GetComponent<ARAnchor>() &&
+                root.gameObject.activeInHierarchy && Quaternion.Angle(root.rotation, heading) < 1f,
+                "visible room maze anchored with the preview heading: " + placement.Feedback);
+        }
         static IEnumerator Verify()
         {
             yield return new EditorWaitForSeconds(1.5f);
