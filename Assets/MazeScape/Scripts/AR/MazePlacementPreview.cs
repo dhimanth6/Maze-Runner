@@ -38,7 +38,7 @@ namespace MazeScape.AR
         internal void UpdatePreview(Pose pose, MazeLayout layout)
         {
             HidePreview();
-            transform.SetPositionAndRotation(pose.position + Vector3.up * 0.015f, pose.rotation);
+            transform.SetPositionAndRotation(pose.position + pose.rotation * Vector3.up * 0.018f, pose.rotation);
             int edgeIndex = 0;
             float half = layout.CellSize * 0.5f;
             for (int z = 0; z < layout.Size; z++)
@@ -51,7 +51,9 @@ namespace MazeScape.AR
                 for (var direction = MazeDirection.North; direction <= MazeDirection.West; direction++)
                 {
                     Vector2Int offset = MazeLayout.Offset(direction);
-                    if (layout.Inside(cell + offset))
+                    bool interior = layout.Inside(cell + offset);
+                    if (!layout.HasWall(cell, direction) ||
+                        (interior && (direction == MazeDirection.South || direction == MazeDirection.West)))
                         continue;
 
                     if (edgeIndex == roomEdges.Count)
@@ -61,12 +63,14 @@ namespace MazeScape.AR
                         edge.sharedMaterial = outlineMaterial;
                         edge.useWorldSpace = false;
                         edge.positionCount = 2;
-                        edge.widthMultiplier = line.widthMultiplier;
-                        edge.startColor = edge.endColor = Color.green;
                         roomEdges.Add(edge);
                     }
 
                     LineRenderer current = roomEdges[edgeIndex++];
+                    current.widthMultiplier = interior ? 0.025f : 0.042f;
+                    current.startColor = current.endColor = interior
+                        ? new Color(0.47f, 0.95f, 1f)
+                        : new Color(0.17f, 0.76f, 1f);
                     Vector3 center = new Vector3(x, 0f, z) * layout.CellSize + new Vector3(offset.x, 0f, offset.y) * half;
                     Vector3 tangent = new Vector3(offset.y, 0f, -offset.x) * half;
                     current.SetPosition(0, center - tangent);

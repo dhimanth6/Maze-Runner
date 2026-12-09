@@ -8,7 +8,9 @@ namespace MazeScape.Maze
         private static Material shared;
         private static readonly int Tint = Shader.PropertyToID("_Color");
 
-        public static void Apply(Renderer renderer, Color color)
+        private static readonly int WallBands = Shader.PropertyToID("_WallBands");
+
+        public static void Apply(Renderer renderer, Color color, bool wallBands = false)
         {
             if (shared == null)
             {
@@ -21,6 +23,7 @@ namespace MazeScape.Maze
             renderer.sharedMaterial = shared;
             var tint = new MaterialPropertyBlock();
             tint.SetColor(Tint, color);
+            tint.SetFloat(WallBands, wallBands ? 1f : 0f);
             renderer.SetPropertyBlock(tint);
         }
     }

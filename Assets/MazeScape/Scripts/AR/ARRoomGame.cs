@@ -15,14 +15,18 @@ namespace MazeScape.AR
         private readonly HashSet<Collider> scannedColliders = new();
         private ARPlacementController placement;
         private ARTrackingManager tracking;
+        private ARSurfaceDetector surfaces;
         private ARMeshManager meshes;
         private GameObject meshTemplate;
         private MazeBuilder builder;
         private GameSession game;
         private MazeHintSystem hints;
         private Transform hintMarker;
+        private ARPlane placedFloor;
         private Vector3 anchorOffset;
-        private Quaternion mazeYaw;
+        private Quaternion mazeHeading;
+        private Vector3 lastGroundedOffset;
+        private Vector3 floorNormal;
         private RoomMazeHud hud;
 
         public bool IsTracking => tracking != null && tracking.IsTracking;
@@ -40,6 +44,7 @@ namespace MazeScape.AR
         {
             placement = GetComponent<ARPlacementController>();
             tracking = GetComponent<ARTrackingManager>();
+            surfaces = GetComponent<ARSurfaceDetector>();
             builder = new MazeBuilder();
             hints = new MazeHintSystem(builder);
             game = new GameSession(this, builder, (_, cell) =>
@@ -111,7 +116,6 @@ namespace MazeScape.AR
             RefreshScannedColliders();
             Vector2[] polygon = FloorPolygon(floor, plan.Pose);
             float half = plan.Layout.CellSize * 0.5f + placement.clearance;
-            var floorPlane = new Plane(floor.transform.up, floor.transform.position);
             var corners = new Vector2[4];
             for (int z = 0; z < plan.Layout.Size; z++)
             for (int x = 0; x < plan.Layout.Size; x++)
@@ -124,8 +128,7 @@ namespace MazeScape.AR
                 corners[2] = center + new Vector2(half, half);
                 corners[3] = center + new Vector2(-half, half);
                 Vector3 world = plan.Pose.position + plan.Pose.rotation * new Vector3(center.x, 0f, center.y);
-                if (Mathf.Abs(floorPlane.GetDistanceToPoint(world)) > 0.08f ||
-                    !MazeFootprintValidator.ContainsFootprint(corners, polygon) ||
+                if (!MazeFootprintValidator.ContainsFootprint(corners, polygon) ||
                     IsObstructed(new Pose(world, plan.Pose.rotation), plan.Layout.CellSize))
                     return false;
             }
@@ -211,11 +214,14 @@ namespace MazeScape.AR
             return builder.Root;
         }
 
-        internal void Begin()
+        internal void Begin(ARPlane floor)
         {
             Transform root = builder.Root;
+            placedFloor = floor;
             anchorOffset = root.position - root.parent.position;
-            mazeYaw = Quaternion.Euler(0f, root.rotation.eulerAngles.y, 0f);
+            mazeHeading = root.rotation;
+            lastGroundedOffset = anchorOffset;
+            floorNormal = root.up;
             int cells = builder.Layout.CellCount;
             game.BeginPlacedMaze(cells < 12 ? MazeDifficulty.Easy : cells < 20 ? MazeDifficulty.Normal : MazeDifficulty.Hard);
         }
@@ -225,6 +231,7 @@ namespace MazeScape.AR
             builder.Clear();
             game.ForgetPlacement();
             hintMarker = null;
+            placedFloor = null;
             Preview = null;
         }
 
@@ -237,7 +244,7 @@ namespace MazeScape.AR
             if (root == null)
                 return;
             if (IsTracking && root.parent != null)
-                root.SetPositionAndRotation(root.parent.position + anchorOffset, mazeYaw);
+                FollowFloor(root);
             root.gameObject.SetActive(IsTracking);
             game.UpdatePlayer(placement.arCamera.transform.position, Time.unscaledDeltaTime);
             if (hintMarker != null && (game.State != GameState.Running ||
@@ -246,6 +253,26 @@ namespace MazeScape.AR
                 Destroy(hintMarker.gameObject);
                 hintMarker = null;
             }
+        }
+
+        private void FollowFloor(Transform root)
+        {
+            while (placedFloor && placedFloor.subsumedBy)
+                placedFloor = placedFloor.subsumedBy;
+
+            Vector3 anchorPosition = root.parent.position;
+            Vector3 position = anchorPosition + lastGroundedOffset;
+            Vector3 floorPoint = position;
+            if (surfaces.IsHorizontalSurface(placedFloor))
+            {
+                position = anchorPosition + anchorOffset;
+                floorPoint = placedFloor.transform.position;
+                floorNormal = placedFloor.transform.up;
+            }
+
+            Pose grounded = ARSurfaceDetector.AlignToFloor(new Pose(position, mazeHeading), floorPoint, floorNormal);
+            lastGroundedOffset = grounded.position - anchorPosition;
+            root.SetPositionAndRotation(grounded.position, grounded.rotation);
         }
 
         internal string RunPrompt => game.State switch
@@ -284,7 +311,7 @@ namespace MazeScape.AR
                 MazeSurface.Apply(hintMarker.GetComponent<Renderer>(), new Color(1f, 0.73f, 0.19f));
             }
 
-            hintMarker.position = builder.CellToWorld(cell) + Vector3.up * 0.12f;
+            hintMarker.position = builder.CellToWorld(cell) + builder.Root.up * 0.12f;
         }
 
         private void OnDestroy()

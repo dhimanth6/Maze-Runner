@@ -109,6 +109,8 @@ namespace MazeScape.AR
                 roomHeading ??= Mathf.Round(heading / 15f) * 15f;
             float adjusted = (roomHeading ?? heading) + (Room?.YawOffset ?? 0f) + 90f * preview.QuarterTurns;
             hitPose = new Pose(hitPose.position, Quaternion.Euler(0f, adjusted, 0f));
+            if (Room != null)
+                hitPose = ARSurfaceDetector.AlignToFloor(hitPose, plane.transform.position, plane.transform.up);
             return true;
         }
 
@@ -215,6 +217,8 @@ namespace MazeScape.AR
                     throw new InvalidOperationException("Floor or tracking changed. Recheck placement.");
                 if (plan != null)
                 {
+                    Pose grounded = ARSurfaceDetector.AlignToFloor(plan.Pose, surface.transform.position, surface.transform.up);
+                    plan = new RoomMazePlan(grounded, plan.Layout);
                     if (!Room.StillFits(surface, plan))
                         throw new InvalidOperationException("The scanned space changed. Check the outline and place again.");
                     root = Room.Build(plan);
@@ -256,7 +260,7 @@ namespace MazeScape.AR
             if (Placed)
             {
                 tracking.Refresh();
-                Room?.Begin();
+                Room?.Begin(surface);
                 OnMazePlaced?.Invoke(root, Size, seed);
             }
         }

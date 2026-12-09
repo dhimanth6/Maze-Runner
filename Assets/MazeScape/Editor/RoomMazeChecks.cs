@@ -15,6 +15,7 @@ namespace MazeScape.Editor
         public static void Run()
         {
             CheckFloorOrientation();
+            CheckWallContact();
             var floor = new[]
             {
                 new Vector2(0, 0), new Vector2(5, 0), new Vector2(5, 2.45f),
@@ -103,6 +104,32 @@ namespace MazeScape.Editor
             Require(Vector3.Dot(yaw * Vector3.up, Vector3.up) > 0.999f &&
                 Quaternion.Angle(yaw, Quaternion.Euler(0f, 30f, 0f)) < 0.1f,
                 "Looking straight down and rotating the preview must keep the maze level.");
+        }
+
+        private static void CheckWallContact()
+        {
+            using var builder = new MazeBuilder();
+            var outline = new[] { Vector2.zero, new Vector2(5f, 0f), new Vector2(5f, 5f), new Vector2(0f, 5f) };
+            var proposed = new Pose(new Vector3(0f, 0.06f, 0f), Quaternion.Euler(0f, 35f, 0f));
+            var normal = Quaternion.Euler(3f, 0f, -4f) * Vector3.up;
+            Vector3 floorPoint = new Vector3(0f, -0.05f, 0f);
+            Pose reference = ARSurfaceDetector.AlignToFloor(proposed, floorPoint, normal);
+            RoomMazePlan plan = RoomMazePlanner.Create(reference, outline, Vector2.zero, 0.1f, _ => false, 42);
+            Require(plan != null, "The tilted floor fixture must fit a maze.");
+            builder.BuildLayout(plan.Pose.position, plan.Pose.rotation, plan.Layout, 42);
+
+            var refinedFloor = new Plane(normal, floorPoint + Vector3.up * 0.035f);
+            Pose grounded = ARSurfaceDetector.AlignToFloor(
+                new Pose(builder.Root.position, builder.Root.rotation), refinedFloor.ClosestPointOnPlane(floorPoint), normal);
+            builder.Root.SetPositionAndRotation(grounded.position, grounded.rotation);
+            Require(Vector3.Dot(builder.Root.up, normal) > 0.9999f, "The maze must follow the scanned floor normal.");
+
+            foreach (BoxCollider wall in builder.Root.GetComponentsInChildren<BoxCollider>())
+            {
+                Vector3 foot = wall.transform.localPosition - Vector3.up * (wall.transform.localScale.y * 0.5f);
+                Require(Mathf.Abs(refinedFloor.GetDistanceToPoint(builder.Root.TransformPoint(foot))) < 0.001f,
+                    "Wall bases must touch the updated floor across the maze.");
+            }
         }
 
         private static void Require(bool condition, string message)

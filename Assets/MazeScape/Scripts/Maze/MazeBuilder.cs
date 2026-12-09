@@ -157,8 +157,9 @@ namespace MazeScape.Maze
 
             float cellSize = layout.CellSize;
             float thickness = layout.IsRoomLayout ? 0.075f : MazeSettings.WallThickness;
-            float height = layout.IsRoomLayout ? 0.65f : WallHeight;
             Vector2Int offset = MazeLayout.Offset(direction);
+            // Perpendicular caps overlap at joints. Separate their top faces while keeping both bases on the floor.
+            float height = layout.IsRoomLayout ? (offset.x == 0 ? 0.652f : 0.65f) : WallHeight;
             bool exterior = !layout.Inside(cell + offset);
             float distance = exterior ? (cellSize - thickness) * 0.5f : cellSize * 0.5f;
             var outward = new Vector3(offset.x, 0f, offset.y);
@@ -171,8 +172,9 @@ namespace MazeScape.Maze
                 ? new Vector3(cellSize, height, thickness)
                 : new Vector3(thickness, height, cellSize);
             if (layout.IsRoomLayout)
-                MazeSurface.Apply(wall.GetComponent<Renderer>(), exterior ? new Color(0.04f, 0.36f, 0.56f) :
-                    new Color(0.05f, 0.59f, 0.68f));
+                MazeSurface.Apply(wall.GetComponent<Renderer>(),
+                    exterior ? new Color(0.07f, 0.29f, 0.47f) : new Color(0.08f, 0.46f, 0.57f),
+                    wallBands: true);
         }
 
         private static void CreateMarker(Transform root, MazeLayout layout, Vector2Int cell, string name, Color color)
@@ -180,7 +182,7 @@ namespace MazeScape.Maze
             GameObject marker = GameObject.CreatePrimitive(PrimitiveType.Cube);
             marker.name = name;
             marker.transform.SetParent(root, false);
-            float side = layout.CellSize * (layout.IsRoomLayout ? 0.53f : 0.4f);
+            float side = layout.CellSize * (layout.IsRoomLayout ? 0.65f : 0.4f);
             marker.transform.localPosition = LocalCenter(cell, layout.CellSize) + Vector3.up * (MarkerHeight * 0.5f);
             marker.transform.localScale = new Vector3(side, MarkerHeight, side);
             marker.GetComponent<Collider>().enabled = false;

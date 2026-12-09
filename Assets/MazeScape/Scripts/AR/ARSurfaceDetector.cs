@@ -30,6 +30,13 @@ namespace MazeScape.AR
                 (classification & rejected) == 0;
         }
 
+        public static Pose AlignToFloor(Pose pose, Vector3 floorPoint, Vector3 floorNormal)
+        {
+            var plane = new Plane(floorNormal, floorPoint);
+            Vector3 forward = Vector3.ProjectOnPlane(pose.rotation * Vector3.forward, floorNormal);
+            return new Pose(plane.ClosestPointOnPlane(pose.position), Quaternion.LookRotation(forward, floorNormal));
+        }
+
         public float GetSurfaceArea(ARPlane p)
         {
             var bounds = p.boundary;
