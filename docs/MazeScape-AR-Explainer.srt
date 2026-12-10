@@ -1,0 +1,175 @@
+1
+00:00:00,000 --> 00:00:04,477
+MazeScape A R turns a clear patch of floor into a maze you navigate by walking.
+
+2
+00:00:04,477 --> 00:00:08,035
+The yellow marker on this handheld board follows your position.
+
+3
+00:00:08,035 --> 00:00:13,890
+This guide shows how to rebuild the Unity scene, run it on a phone, and verify a complete playthrough.
+
+4
+00:00:14,900 --> 00:00:19,650
+Clone the Maze Runner repository and add its root folder through Unity Hub.
+
+5
+00:00:19,650 --> 00:00:23,245
+Use the exact editor version in Project Version dot text.
+
+6
+00:00:23,245 --> 00:00:26,776
+Wait for Package Manager to finish, then open Room Maze.
+
+7
+00:00:26,776 --> 00:00:33,452
+For a quick desktop test, open Desktop Demo, press Play, press Enter, then navigate with the arrow keys.
+
+8
+00:00:34,467 --> 00:00:39,166
+To recreate the scene, create an A R Session and an X R Origin for mobile A R.
+
+9
+00:00:39,166 --> 00:00:44,355
+Set the plane manager to horizontal and add raycast and anchor managers to the origin.
+
+10
+00:00:44,355 --> 00:00:49,909
+On its Main Camera, keep the A R camera manager, camera background, and tracked pose driver.
+
+11
+00:00:49,909 --> 00:00:51,191
+Add Camera Pose Input.
+
+12
+00:00:51,191 --> 00:00:55,707
+Put Maze Placement Preview on a separate root object with a line renderer.
+
+13
+00:00:56,733 --> 00:01:01,591
+On X R Origin add the surface detector, anchor controller, and tracking manager.
+
+14
+00:01:01,591 --> 00:01:04,419
+Next add the placement and session controllers.
+
+15
+00:01:04,419 --> 00:01:07,801
+Assign the main camera and outline preview to placement.
+
+16
+00:01:07,801 --> 00:01:10,507
+Assign A R Session to the session controller.
+
+17
+00:01:10,507 --> 00:01:11,491
+Enable Scan Room.
+
+18
+00:01:11,491 --> 00:01:16,779
+The placement controller creates the room game, which builds the interface at runtime.
+
+19
+00:01:17,800 --> 00:01:24,624
+The planner checks the detected floor boundary and obstacles, then uses that single footprint for all three difficulties.
+
+20
+00:01:24,624 --> 00:01:27,808
+Smaller spaces can use finer cells for the longer routes.
+
+21
+00:01:27,808 --> 00:01:30,822
+The spatial anchor keeps the logical grid in the room.
+
+22
+00:01:30,822 --> 00:01:37,248
+The handheld board follows the camera so you can read it, while the movement validator checks each wall crossing.
+
+23
+00:01:38,267 --> 00:01:40,575
+Install i O S Build Support and Xcode.
+
+24
+00:01:40,575 --> 00:01:44,318
+In Build Profiles switch to i O S and keep Room Maze enabled.
+
+25
+00:01:44,318 --> 00:01:48,934
+Turn on Apple A R Kit in X R Plug-in Management and run Project Validation.
+
+26
+00:01:48,934 --> 00:01:54,111
+Build the Xcode project, choose your signing team and the connected phone, then run.
+
+27
+00:01:54,111 --> 00:01:57,854
+On the phone, enable Developer Mode and allow camera access.
+
+28
+00:01:58,867 --> 00:02:02,691
+Kritheek Reddy developed the placement lab and its tracking workflow.
+
+29
+00:02:02,691 --> 00:02:07,078
+Dhimanth implemented the procedural maze engine, room fitting, and integration.
+
+30
+00:02:07,078 --> 00:02:12,478
+Reshwanth Reddy built the movement, scoring and recovery systems and added the live overhead map.
+
+31
+00:02:12,478 --> 00:02:16,640
+The report links their original commits and has the exact Inspector setup.
+
+32
+00:02:17,667 --> 00:02:21,643
+Here is the physical iPhone demo, shown through captured screens.
+
+33
+00:02:21,643 --> 00:02:24,688
+Scan a clear floor until the blue outline appears.
+
+34
+00:02:24,688 --> 00:02:28,665
+In the final build, the three difficulty buttons sit above Place.
+
+35
+00:02:28,665 --> 00:02:31,336
+Choose one, check the outline and tap Place.
+
+36
+00:02:31,336 --> 00:02:33,884
+Step onto the cyan floor marker to begin.
+
+37
+00:02:34,900 --> 00:02:38,609
+This Unity X R Simulation recording shows a complete Hard route.
+
+38
+00:02:38,609 --> 00:02:42,259
+The miniature board stays in view as the simulated phone walks.
+
+39
+00:02:42,259 --> 00:02:44,791
+Watch the yellow marker follow each passage.
+
+40
+00:02:44,791 --> 00:02:48,500
+The cyan tile marks the start, and the lime tile marks the exit.
+
+41
+00:02:48,500 --> 00:02:53,563
+A closed wall blocks progress and the game asks you to return to your last valid cell.
+
+42
+00:02:54,567 --> 00:03:00,144
+This iPhone run reached the exit in five point eight seconds and recorded nine hundred and ninety points.
+
+43
+00:03:00,144 --> 00:03:04,809
+You can restart to replay the route, or edit the maze and choose a different difficulty.
+
+44
+00:03:04,809 --> 00:03:09,635
+The GitHub repository and project report contain everything needed to reproduce the build.

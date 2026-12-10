@@ -2,27 +2,51 @@
 
 MazeScape AR is a Unity project for placing a virtual maze on a physical floor and navigating it with a smartphone camera. This scaffold gives the three subsystems a shared grid, a placement contract, and a gameplay lifecycle.
 
-## Run the integrated AR maze
+## Project submission
 
-1. Open the repository in Unity **6000.6.12f1**. This integration branch uses AR Foundation and ARKit **6.6.2**.
-2. Open `Assets/MazeScape/Scenes/RoomMaze.unity`. On Windows, use Play Mode with XR Simulation enabled for the desktop target. The simulation camera uses right mouse drag to look and WASD to move.
-3. Scan a clear patch of floor. When its outline appears, choose **Easy**, **Medium**, or **Hard** and check the preview before tapping **Place**. All three start from the same scanned area. Easy has the shortest route, Medium adds cells and steps, and Hard uses the longest route with room for dead ends. **Layout options** lets you change the preferred passage width, rotate the preview, or mark obstacles.
-4. Walk to the cyan floor marker to start. The small handheld 3D board stays in view, and its yellow marker shows your position as you walk to the lime exit. The overhead map also shows your position and heading. Use **Hint** for the next legal cell, **Restart** to replay, **Edit maze** to choose another difficulty using the same scan, or **Rescan room** to start over.
+- [Project report and reproduction guide](docs/MazeScape-AR-Project-Report.pdf)
+- [Narrated explainer and demo](docs/MazeScape-AR-Explainer.mp4)
+- [Explainer captions](docs/MazeScape-AR-Explainer.srt)
 
-The planner selects a connected area inside the detected floor and checks clearance and obstacles. On supported LiDAR iPhones, it also excludes cells that intersect scanned room geometry. In small areas, it subdivides the available cells to fit longer routes. Keep the physical walking area clear and mark objects the scan missed.
+## Run in Unity
 
-For an iPhone test on a Mac, install iOS Build Support and Xcode, switch to iOS in **File → Build Profiles**, enable ARKit, run **XR Plug-in Management → Project Validation**, and build the included `RoomMaze` scene. Open the generated Xcode project, configure its signing team, select the connected iPhone, and press Run. Grant the app camera access. The phone's tracking drives movement. A device test is still required.
+1. Clone this repository with `git clone https://github.com/dhimanth6/Maze-Runner.git`.
+2. In Unity Hub, install **6000.6.12f1** and use **Add project from disk** to open the cloned project root. Let Unity import the pinned packages.
+3. For a keyboard-only demo, open `Assets/MazeScape/Scenes/DesktopDemo.unity` and press Play. Use **Enter** to start, **arrow keys** to move, **H** for a hint, **1–3** for difficulty, **N** for a new seed, and **R** to reset.
+4. For the integrated AR flow in the editor, use a desktop build target, enable **XR Simulation** in **Project Settings → XR Plug-in Management**, and run **MazeScape → Run room placement simulation**. To move manually, open `Assets/MazeScape/Scenes/RoomMaze.unity` in Play Mode and use right mouse drag to look and WASD to move.
 
-In **MazeScape**, run **Room Maze Checks**, **Maze Engine Checks**, **Gameplay Checks**, and the footprint checks. `PlacementLab.unity` remains available for independent AR placement tests.
+## Build for iPhone
 
-## Run the desktop maze demo
+1. On macOS, install **Xcode** and the Unity Hub **iOS Build Support** module for 6000.6.12f1.
+2. Open **File → Build Profiles**, switch to iOS, and confirm `Assets/MazeScape/Scenes/RoomMaze.unity` is enabled. In **Edit → Project Settings → XR Plug-in Management**, enable **Apple ARKit** in the iOS tab and check **Project Validation**. The iOS Player settings include a camera usage description. Use a unique bundle identifier if your signing team requires one.
+3. Build to a new folder outside `Assets`. Open `Unity-iPhone.xcodeproj`, select the **Unity-iPhone** target, and set your team under **Signing & Capabilities → Automatically manage signing**.
+4. Connect and trust your physical iPhone, enable Developer Mode, select the phone in Xcode, and press **Run**. Allow camera access. [Apple’s device setup guide](https://developer.apple.com/documentation/xcode/running-your-app-on-simulated-or-physical-devices)
 
-1. Open the repository in Unity **6000.6.12f1** and let Unity resolve the packages.
-2. Open `Assets/MazeScape/Scenes/DesktopDemo.unity` and press **Play**.
-3. Press **Enter** to start at `(0,0)` and use the **arrow keys** to reach the green exit. Press **H** to see the next step on the shortest path.
-4. Press **1–3** to select a difficulty, **N** for a new seed, or **R** to reset the current maze. Press **T** to simulate tracking loss and **T** then **Enter** to resume.
+## Play the room maze
 
-The desktop scene uses procedural mazes and simulated placement. In the editor, **MazeScape → Run Maze Engine Checks** verifies 300 seeds and their geometry.
+1. Slowly scan a clear floor. After a valid outline appears, **Easy**, **Medium**, and **Hard** all use the same checked area. Higher difficulty adds walkable cells and moves. Smaller scans use narrower cells to fit longer routes.
+2. Choose a difficulty, check the outline, and tap **Place**. You can adjust preferred passage width, rotate the preview, or mark obstacles in **Layout options**. On supported LiDAR iPhones, scanned room meshes also help exclude obstacles.
+3. Walk to the cyan floor marker. The yellow marker on the handheld 3D board shows your position. Follow the open passages to the lime exit. **Hint** marks the next legal cell, **Restart** replays the maze, and **Edit maze** lets you change difficulty. If tracking pauses, face the scanned floor and hold still. Return to the last valid cell and tap **Resume** when prompted.
+
+## Scene wiring
+
+The shipped `RoomMaze` scene includes these settings. Use the table to recreate its Inspector wiring.
+
+| GameObject | Add these components in this order |
+|---|---|
+| `AR Session` | **AR Session** set to Position and Rotation, then **AR Input Manager** |
+| `XR Origin` | **XR Origin** with camera and camera offset assigned, **AR Plane Manager** set to Horizontal, **AR Raycast Manager**, **AR Anchor Manager**, then `ARSurfaceDetector`, `ARAnchorController`, and `ARTrackingManager` |
+| `XR Origin / Camera Offset / Main Camera` | **Camera**, **AR Camera Manager**, **AR Camera Background**, Input System **Tracked Pose Driver**, then `CameraPoseInput` |
+| `Placement Outline` | **Line Renderer** initially disabled, then `MazePlacementPreview` |
+| `XR Origin` after the camera and outline exist | `ARPlacementController` with **Ar Camera** and **Preview** assigned, **Scan Room** on, clearance 0.15 m, and seed 42. Add `ARSessionController` and assign the root AR Session component. |
+
+`ARPlacementController` adds `ARRoomGame` at runtime. The room game creates the HUD and the handheld board. The planner, maze builder, and game session are called by code. The report includes the complete setup and implementation sequence.
+
+## Dependencies and verification
+
+The [package manifest](Packages/manifest.json) pins AR Foundation, ARKit and ARCore at 6.6.2, Input System at 1.20.1, XR Plug-in Management at 4.7.0, and XR Core Utilities at 2.6.0. The [package lock](Packages/packages-lock.json) records the resolved dependencies. Runtime geometry comes from the project and Unity primitives. [Unity AR Foundation](https://docs.unity3d.com/Packages/com.unity.xr.arfoundation@latest) · [Unity ARKit](https://docs.unity3d.com/Packages/com.unity.xr.arkit@6.6/manual/index.html)
+
+From Unity’s **MazeScape** menu, run **Run Room Maze Checks**, **Run room placement simulation**, **Run Maze Engine Checks**, **Run Gameplay Checks**, or **Run footprint checks**. The room checks verify that all three difficulties fit the same scanned area. The simulation verifies anchor placement, the fixed overhead map, and the handheld marker’s movement.
 
 ## Contributors
 
