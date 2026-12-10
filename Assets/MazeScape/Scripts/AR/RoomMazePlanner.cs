@@ -39,8 +39,8 @@ namespace MazeScape.AR
 
     public static class RoomMazePlanner
     {
-        private const int MaximumSide = 14;
-        private const int MinimumCells = 4;
+        private const int DefaultMaximumSide = 14;
+        private const int DefaultMinimumCells = 4;
         private const float EdgeTolerance = 0.025f;
 
         public static float FloorHeading(Vector2[] floor)
@@ -59,9 +59,10 @@ namespace MazeScape.AR
         }
 
         public static RoomMazePlan Create(Pose reference, Vector2[] floor, Vector2 entranceAim,
-            float clearance, Func<Pose, bool> obstructed, int seed, float cellSize = MazeSettings.CellSize)
+            float clearance, Func<Pose, bool> obstructed, int seed, float cellSize = MazeSettings.CellSize,
+            int maximumSide = DefaultMaximumSide, int minimumCells = DefaultMinimumCells)
         {
-            if (floor.Length < 3 || !float.IsFinite(cellSize) || cellSize <= 0f)
+            if (maximumSide < 2 || floor.Length < 3 || !float.IsFinite(cellSize) || cellSize <= 0f)
                 return null;
 
             Vector2 minimum = floor[0];
@@ -81,9 +82,9 @@ namespace MazeScape.AR
 
             Vector2 start = first;
             Vector2 span = last - first;
-            float maxSpan = (MaximumSide - 1) * cellSize;
-            start.x = Mathf.Clamp(entranceAim.x - maxSpan * 0.5f, first.x, Mathf.Max(first.x, last.x - maxSpan));
-            start.y = Mathf.Clamp(entranceAim.y - maxSpan * 0.5f, first.y, Mathf.Max(first.y, last.y - maxSpan));
+            float maxSpan = (maximumSide - 1) * cellSize;
+            start.x = Mathf.Clamp(-maxSpan * 0.5f, first.x, Mathf.Max(first.x, last.x - maxSpan));
+            start.y = Mathf.Clamp(-maxSpan * 0.5f, first.y, Mathf.Max(first.y, last.y - maxSpan));
 
             // Try the centred grid first, then shift it to catch narrow sections of an irregular floor.
             // If the bounds impose no slack, a half-cell phase may drop an outside column but save interior cells.
@@ -99,25 +100,42 @@ namespace MazeScape.AR
                 start + Vector2.one * cellSize * 0.5f
             };
 
-            foreach (Vector2 origin in starts)
+            foreach (Vector2 gridStart in starts)
             {
-                int width = Mathf.Min(MaximumSide, Mathf.FloorToInt((last.x - origin.x) / cellSize) + 1);
-                int depth = Mathf.Min(MaximumSide, Mathf.FloorToInt((last.y - origin.y) / cellSize) + 1);
-                if (width < 1 || depth < 1 || width * depth < MinimumCells ||
-                    (best != null && width * depth <= best.Layout.CellCount))
-                    continue;
-
-                RoomMazePlan plan = TryGrid(reference, floor, entranceAim, obstructed, seed, cellSize, half,
-                    origin, width, depth);
-                if (plan != null && (best == null || plan.Layout.CellCount > best.Layout.CellCount))
-                    best = plan;
+                best = BestAt(gridStart, best);
+                if (best != null && best.Layout.CellCount == maximumSide * maximumSide)
+                    return best;
             }
 
+            // If the aimed patch is too close to an edge or obstacle, check its immediate neighbours.
+            if (best == null && maximumSide <= 3)
+            {
+                foreach (Vector2 shift in new[] { Vector2.right, -Vector2.right, Vector2.up, -Vector2.up })
+                {
+                    Vector2 nearby = centred + shift * cellSize;
+                    nearby = Vector2.Max(first, Vector2.Min(last, nearby));
+                    best = BestAt(nearby, best);
+                }
+            }
             return best;
+
+            RoomMazePlan BestAt(Vector2 origin, RoomMazePlan current)
+            {
+                int width = Mathf.Min(maximumSide, Mathf.FloorToInt((last.x - origin.x) / cellSize) + 1);
+                int depth = Mathf.Min(maximumSide, Mathf.FloorToInt((last.y - origin.y) / cellSize) + 1);
+                if (width < 1 || depth < 1 || width * depth < minimumCells ||
+                    (current != null && width * depth <= current.Layout.CellCount))
+                    return current;
+
+                RoomMazePlan plan = TryGrid(reference, floor, entranceAim, obstructed, seed, cellSize, half,
+                    origin, width, depth, minimumCells);
+                return plan != null && (current == null || plan.Layout.CellCount > current.Layout.CellCount)
+                    ? plan : current;
+            }
         }
 
         private static RoomMazePlan TryGrid(Pose reference, Vector2[] floor, Vector2 entranceAim,
-            Func<Pose, bool> obstructed, int seed, float cellSize, float half, Vector2 first, int width, int depth)
+            Func<Pose, bool> obstructed, int seed, float cellSize, float half, Vector2 first, int width, int depth, int minimumCells)
         {
             var pose = new Pose(ToWorld(reference, first), reference.rotation);
             var free = new HashSet<Vector2Int>();
@@ -154,7 +172,7 @@ namespace MazeScape.AR
                     continue;
 
                 HashSet<Vector2Int> component = Flood(cell, free, visited);
-                if (component.Count < MinimumCells)
+                if (component.Count < minimumCells)
                     continue;
 
                 foreach (Vector2Int member in component)
@@ -183,10 +201,150 @@ namespace MazeScape.AR
             if (chosen == null)
                 return null;
 
-            var layout = new MazeLayout(Mathf.Max(2, width, depth), chosen, start, cellSize) { GenerationSeed = seed };
-            layout.Goal = MazeGenerator.Carve(layout, seed);
+            MazeLayout layout = GenerateRoute(Mathf.Max(2, width, depth), chosen, start, entrance, cellSize, seed);
+            return new RoomMazePlan(pose, layout);
+        }
+
+        public static RoomMazePlan[] CreateDifficultyOptions(RoomMazePlan plan)
+        {
+            MazeLayout layout = plan.Layout;
+            var cells = new HashSet<Vector2Int>();
+            for (int z = 0; z < layout.Size; z++)
+            for (int x = 0; x < layout.Size; x++)
+            {
+                var cell = new Vector2Int(x, z);
+                if (layout.Inside(cell))
+                    cells.Add(cell);
+            }
+
+            var entrance = layout.StartOpening.Value;
+            int seed = layout.GenerationSeed.Value;
+            var baseRoute = LongRoute(layout.Size, cells, layout.Start, entrance, layout.CellSize, seed);
+            if (baseRoute.Count >= 10)
+            {
+                return new[]
+                {
+                    BuildDifficulty(plan.Pose, layout.Size, cells, baseRoute, entrance, layout.CellSize, seed, 4, 0),
+                    BuildDifficulty(plan.Pose, layout.Size, cells, baseRoute, entrance, layout.CellSize, seed, 7, 1),
+                    BuildDifficulty(plan.Pose, layout.Size, cells, baseRoute, entrance, layout.CellSize, seed, 11, 3)
+                };
+            }
+
+            // A denser grid adds turns within the same checked floor, even in a two-cell aisle.
+            var smallerCells = new HashSet<Vector2Int>();
+            foreach (Vector2Int cell in cells)
+            for (int z = 0; z < 2; z++)
+            for (int x = 0; x < 2; x++)
+                smallerCells.Add(2 * cell + new Vector2Int(x, z));
+
+            float width = layout.CellSize * 0.5f;
+            int size = layout.Size * 2;
+            var smallerPose = new Pose(ToWorld(plan.Pose, -Vector2.one * width * 0.5f), plan.Pose.rotation);
+            Vector2Int outward = MazeLayout.Offset(entrance);
+            Vector2Int start = 2 * layout.Start + new Vector2Int(Mathf.Max(0, outward.x), Mathf.Max(0, outward.y));
+            var longerRoute = LongRoute(size, smallerCells, start, entrance, width, seed);
+            if (longerRoute.Count <= 5)
+                longerRoute = RouteAroundTwoCells(layout.Start, baseRoute[1], start);
+            return new[]
+            {
+                BuildDifficulty(plan.Pose, layout.Size, cells, baseRoute, entrance, layout.CellSize, seed, 3, 0),
+                BuildDifficulty(smallerPose, size, smallerCells, longerRoute, entrance, width, seed, 5, 0),
+                BuildDifficulty(smallerPose, size, smallerCells, longerRoute, entrance, width, seed, 10, 2)
+            };
+        }
+
+        private static List<Vector2Int> RouteAroundTwoCells(Vector2Int first, Vector2Int second, Vector2Int start)
+        {
+            // Two adjacent scanned cells subdivide into a two-by-four rectangle.
+            Vector2Int low = 2 * Vector2Int.Min(first, second);
+            Vector2Int high = 2 * Vector2Int.Max(first, second) + Vector2Int.one;
+            var perimeter = new List<Vector2Int>(8);
+            for (int x = low.x; x < high.x; x++) perimeter.Add(new Vector2Int(x, low.y));
+            for (int z = low.y; z < high.y; z++) perimeter.Add(new Vector2Int(high.x, z));
+            for (int x = high.x; x > low.x; x--) perimeter.Add(new Vector2Int(x, high.y));
+            for (int z = high.y; z > low.y; z--) perimeter.Add(new Vector2Int(low.x, z));
+            int firstIndex = perimeter.IndexOf(start);
+            var route = new List<Vector2Int>(perimeter.Count);
+            for (int i = 0; i < perimeter.Count; i++)
+                route.Add(perimeter[(firstIndex + i) % perimeter.Count]);
+            return route;
+        }
+
+        private static List<Vector2Int> LongRoute(int size, HashSet<Vector2Int> cells, Vector2Int start,
+            MazeDirection entrance, float width, int seed)
+        {
+            List<Vector2Int> best = new();
+            for (int i = 0; i < 32; i++)
+            {
+                MazeLayout layout = BuildRoute(size, cells, start, entrance, width, unchecked(seed + i));
+                var route = MazePathfinder.FindPath(layout, start, layout.Goal);
+                if (route.Count > best.Count)
+                    best = route;
+            }
+            return best;
+        }
+
+        private static RoomMazePlan BuildDifficulty(Pose pose, int size, HashSet<Vector2Int> scannedCells,
+            List<Vector2Int> route, MazeDirection entrance, float width, int seed, int routeCells, int branchCount)
+        {
+            int length = Math.Min(route.Count, routeCells);
+            var activeCells = new HashSet<Vector2Int>();
+            for (int i = 0; i < length; i++)
+                activeCells.Add(route[i]);
+
+            var branches = new List<(Vector2Int From, Vector2Int To)>();
+            for (int i = 1; i < length - 1 && branches.Count < branchCount; i++)
+            {
+                for (var direction = MazeDirection.North; direction <= MazeDirection.West; direction++)
+                {
+                    Vector2Int next = route[i] + MazeLayout.Offset(direction);
+                    if (!scannedCells.Contains(next) || !activeCells.Add(next))
+                        continue;
+                    branches.Add((route[i], next));
+                    break;
+                }
+            }
+
+            var layout = new MazeLayout(size, activeCells, route[0], width) { GenerationSeed = seed, Goal = route[length - 1] };
+            for (int i = 1; i < length; i++)
+                layout.OpenPassage(route[i - 1], route[i]);
+            foreach (var branch in branches)
+                layout.OpenPassage(branch.From, branch.To);
             layout.CreateEntrance(entrance);
             return new RoomMazePlan(pose, layout);
+        }
+
+        private static int RouteScore(MazeLayout layout)
+        {
+            MazeComplexity complexity = MazeComplexity.Evaluate(layout);
+            return 2 * complexity.ShortestSolutionLength + 2 * complexity.SolutionTurns + complexity.Intersections;
+        }
+
+        private static MazeLayout BuildRoute(int size, HashSet<Vector2Int> cells, Vector2Int start,
+            MazeDirection entrance, float width, int seed)
+        {
+            var layout = new MazeLayout(size, cells, start, width) { GenerationSeed = seed };
+            layout.Goal = MazeGenerator.Carve(layout, seed);
+            layout.CreateEntrance(entrance);
+            return layout;
+        }
+
+        private static MazeLayout GenerateRoute(int size, HashSet<Vector2Int> cells, Vector2Int start,
+            MazeDirection entrance, float width, int seed)
+        {
+            MazeLayout best = null;
+            int bestScore = -1;
+            for (int attempt = 0; attempt < 8; attempt++)
+            {
+                MazeLayout layout = BuildRoute(size, cells, start, entrance, width, unchecked(seed + attempt));
+                int score = RouteScore(layout);
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    best = layout;
+                }
+            }
+            return best;
         }
 
         private static HashSet<Vector2Int> Flood(Vector2Int first, HashSet<Vector2Int> free, HashSet<Vector2Int> visited)

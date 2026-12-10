@@ -66,7 +66,8 @@ namespace MazeScape.Maze
             beacon.transform.SetParent(transform, false);
             beacon.transform.localPosition = new Vector3(cell.x * size, 0.15f, cell.y * size);
             beacon.transform.localScale = new Vector3(0.17f, 0.22f, 0.17f);
-            beacon.GetComponent<Collider>().enabled = false;
+            if (beacon.TryGetComponent(out SphereCollider collider))
+                collider.enabled = false;
             MazeSurface.Apply(beacon.GetComponent<Renderer>(), color);
         }
 

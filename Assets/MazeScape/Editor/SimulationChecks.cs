@@ -61,6 +61,9 @@ namespace MazeScape.Editor
                 camera.transform.SetPositionAndRotation(rest,aim);
                 yield return new EditorWaitForSeconds(0.7f);
                 if (placement.Fits) yield break;
+                placement.AimAt(null);
+                yield return new EditorWaitForSeconds(0.7f);
+                if (placement.Fits) yield break;
             }
             var manager = placement.GetComponent<ARPlaneManager>();
             Debug.Log($"Scan diagnostic: {placement.Feedback}; session {ARSession.state}; planes {manager.trackables.count}; camera {placement.arCamera.transform.position}.");
@@ -117,19 +120,79 @@ namespace MazeScape.Editor
             placement.OnMazePlaced += (maze, size, seed) => root = maze;
             var place = GameObject.Find("Place")?.GetComponent<UnityEngine.UI.Button>();
             Require(place && place.IsInteractable(), "Place button stays enabled while looking away");
+            var easy = GameObject.Find("Easy")?.GetComponent<UnityEngine.UI.Button>();
+            var medium = GameObject.Find("Medium")?.GetComponent<UnityEngine.UI.Button>();
+            var hard = GameObject.Find("Hard")?.GetComponent<UnityEngine.UI.Button>();
+            Require(easy && easy.IsInteractable() && medium && medium.IsInteractable() && hard && hard.IsInteractable(),
+                "a single scan enables Easy, Medium, and Hard before placement");
+            bool selectedHard = hard.IsInteractable();
+            if (selectedHard)
+            {
+                hard.onClick.Invoke();
+                yield return new EditorWaitForSeconds(0.2f);
+                Require(hard.colors.normalColor != easy.colors.normalColor,
+                    "selecting Hard highlights it in the difficulty controls");
+            }
+            var floors = placement.GetComponent<ARPlaneManager>();
+            var anchors = placement.GetComponent<ARAnchorController>();
+            anchors.SendMessage("DelayNextResult");
             place.onClick.Invoke();
+            Require(placement.Busy, "placement starts before the anchor provider returns");
+            yield return new EditorWaitForSeconds(0.4f);
+            camera.transform.position += Vector3.up * 2f;
             float deadline = Time.realtimeSinceStartup + 10f;
             while (placement.Busy && Time.realtimeSinceStartup < deadline) yield return null;
             Require(placement.Placed && root && root.parent.GetComponent<ARAnchor>() &&
                 root.gameObject.activeInHierarchy && Quaternion.Angle(root.rotation, heading) < 1f,
                 "visible room maze anchored with the preview heading: " + placement.Feedback);
+            Transform handheld = placement.arCamera.transform.Find("Handheld maze");
+            Require(handheld && handheld.localScale.x < 0.18f, "the 3D board is miniature and camera-relative");
+            var walls = System.Array.FindAll(handheld.GetComponentsInChildren<BoxCollider>(),
+                wall => wall.name.StartsWith("Wall_", StringComparison.Ordinal));
+            Transform marker = handheld.Find("Handheld player");
+            Require(marker, "the miniature shows a 3D player marker");
+            Vector3 initialMarker = marker.localPosition;
+            var bounds = new Bounds(Vector3.zero, Vector3.zero);
+            foreach (var wall in walls)
+            {
+                bounds.Encapsulate(wall.transform.localPosition + wall.transform.localScale * 0.5f);
+                bounds.Encapsulate(wall.transform.localPosition - wall.transform.localScale * 0.5f);
+            }
+            Require(walls.Length > 0 && bounds.size.x <= 3.201f && bounds.size.z <= 3.201f &&
+                bounds.size.y <= 0.123f, "compact maze fits within 3.2 metres with low walls");
             var start = root.Find("StartMarker");
             Require(start, "placed maze has an entrance marker");
+            var anchor = root.parent;
+            Vector3 localPosition = root.localPosition;
+            Quaternion localRotation = root.localRotation;
+            // Model a revised ground estimate, then walk to the entrance.
+            foreach (var floor in floors.trackables)
+                floor.transform.position += Vector3.up * 0.2f;
             camera.transform.position = start.position + Vector3.up * 1.5f;
             yield return new EditorWaitForSeconds(1.2f);
+            Require(Vector3.Distance(initialMarker, marker.localPosition) > 0.05f,
+                "walking updates the player marker inside the 3D maze");
             var map = GameObject.Find("Maze overview")?.GetComponent<UnityEngine.UI.Graphic>();
             Canvas.ForceUpdateCanvases();
             Require(map && map.canvasRenderer.GetMesh() && map.canvasRenderer.GetMesh().vertexCount > 0, "overhead map is rendered");
+            Vector3[] beforeTurn = map.canvasRenderer.GetMesh().vertices;
+            camera.transform.rotation *= Quaternion.Euler(0f, 90f, 0f);
+            yield return new EditorWaitForSeconds(0.4f);
+            Canvas.ForceUpdateCanvases();
+            Vector3[] afterTurn = map.canvasRenderer.GetMesh().vertices;
+            Require(beforeTurn.Length == afterTurn.Length && beforeTurn.Length > 3,
+                "the map stays visible and retains the same geometry");
+            bool mapStayedFixed = true;
+            for (int i = 0; i < beforeTurn.Length - 3; i++)
+                mapStayedFixed &= (beforeTurn[i] - afterTurn[i]).sqrMagnitude < 0.001f;
+            Require(mapStayedFixed, "turning the phone leaves the map layout fixed");
+            Require((beforeTurn[^1] - afterTurn[^1]).sqrMagnitude > 1f,
+                "the player arrow turns independently of the map");
+            Require(System.Array.TrueForAll(walls, wall => wall.transform.localScale.y <= 0.123f),
+                "the maze keeps its low walls during play");
+            Require(root.parent == anchor && Vector3.Distance(root.localPosition, localPosition) < 0.001f &&
+                Quaternion.Angle(root.localRotation, localRotation) < 0.05f,
+                "walking and floor refinements preserve the original anchor-relative pose");
             Require(GameObject.Find("Hint"), "stepping onto the start activates running controls");
         }
         static IEnumerator Verify()

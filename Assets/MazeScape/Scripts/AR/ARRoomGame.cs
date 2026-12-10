@@ -21,14 +21,18 @@ namespace MazeScape.AR
         private MazeBuilder builder;
         private GameSession game;
         private MazeHintSystem hints;
+        private Transform handheldMaze;
+        private Transform playerMarker;
         private Transform hintMarker;
-        private ARPlane placedFloor;
-        private Vector3 anchorOffset;
-        private Quaternion mazeHeading;
-        private Vector3 lastGroundedOffset;
-        private Vector3 floorNormal;
-        private float floorHeightOffset;
+        private Vector2Int hintCell;
+        private Vector2 boardMin;
+        private Vector2 boardMax;
         private RoomMazeHud hud;
+        private float? fittedHeading;
+        private RoomMazePlan[] difficultyOptions;
+        internal RoomMazePlan ScannedFootprint { get; private set; }
+        internal MazeDifficulty SelectedDifficulty { get; private set; }
+        internal bool HasDifficulty(MazeDifficulty difficulty) => difficultyOptions?[(int)difficulty] != null;
 
         public bool IsTracking => tracking != null && tracking.IsTracking;
         internal GameSession Session => game;
@@ -37,7 +41,7 @@ namespace MazeScape.AR
         internal Vector3 CameraForward => builder.Root.InverseTransformDirection(placement.arCamera.transform.forward);
         internal Vector3 CameraRight => builder.Root.InverseTransformDirection(placement.arCamera.transform.right);
         internal float YawOffset { get; private set; }
-        internal float PassageWidth { get; private set; } = 0.95f;
+        internal float PassageWidth { get; private set; } = 0.8f;
         internal bool HasManualMarks => marks.Count > 0;
         internal bool Covers(Vector2 screenPoint) => hud != null && hud.Covers(screenPoint);
         internal RoomMazePlan Preview { get; private set; }
@@ -78,19 +82,24 @@ namespace MazeScape.AR
         internal RoomMazePlan Scan(ARPlane floor, Pose aim, int seed)
         {
             RefreshScannedColliders();
-            float heading = RoomMazePlanner.FloorHeading(FloorPolygon(floor, aim));
+            float heading = fittedHeading ?? RoomMazePlanner.FloorHeading(FloorPolygon(floor, aim));
             var aligned = new Pose(aim.position, aim.rotation * Quaternion.Euler(0f, heading + YawOffset, 0f));
             Vector2[] points = FloorPolygon(floor, aligned);
             Vector3 entry = Quaternion.Inverse(aligned.rotation) * (placement.arCamera.transform.position - aligned.position);
             var entrance = new Vector2(entry.x, entry.z);
-            RoomMazePlan Fit(float width) => RoomMazePlanner.Create(aligned, points, entrance,
-                placement.clearance, cell => IsObstructed(cell, width), seed, width);
+            RoomMazePlan Fit(float width, int maximumSide, int minimumCells = 4) =>
+                RoomMazePlanner.Create(aligned, points, entrance, placement.clearance,
+                    cell => IsObstructed(cell, width), seed, width, maximumSide, minimumCells);
 
-            RoomMazePlan plan = Fit(PassageWidth);
+            RoomMazePlan plan = Fit(PassageWidth, 4);
             if (plan == null && PassageWidth > 0.95f)
-                plan = Fit(0.95f);
+                plan = Fit(0.95f, 4);
             if (plan == null && PassageWidth > 0.8f)
-                plan = Fit(0.8f);
+                plan = Fit(0.8f, 4);
+            if (plan == null)
+                plan = Fit(0.65f, 2, minimumCells: 2);
+            if (plan != null)
+                fittedHeading = heading;
             return plan;
         }
 
@@ -155,11 +164,24 @@ namespace MazeScape.AR
 
         internal void ShowPlan(RoomMazePlan plan)
         {
-            Preview = plan;
             if (plan == null)
+            {
+                Preview = null;
+                difficultyOptions = null;
+                ScannedFootprint = null;
                 placement.preview.HidePreview();
-            else
-                placement.preview.UpdatePreview(plan.Pose, plan.Layout);
+                return;
+            }
+
+            if (difficultyOptions == null)
+            {
+                ScannedFootprint = plan;
+                difficultyOptions = RoomMazePlanner.CreateDifficultyOptions(plan);
+                SelectedDifficulty = MazeDifficulty.Easy;
+                plan = difficultyOptions[(int)SelectedDifficulty];
+            }
+            Preview = plan;
+            placement.preview.UpdatePreview(plan.Pose, plan.Layout);
         }
 
         internal void MarkObstacle(Vector3 floorPosition)
@@ -176,6 +198,7 @@ namespace MazeScape.AR
         {
             marks.Clear();
             YawOffset = 0f;
+            fittedHeading = null;
         }
         internal void SetWidth(float metres)
         {
@@ -187,13 +210,13 @@ namespace MazeScape.AR
             YawOffset = Mathf.Repeat(YawOffset + degrees, 360f);
             placement.RefreshRoom();
         }
-        internal void NewLayout()
+        internal void SelectDifficulty(MazeDifficulty difficulty)
         {
-            placement.seed = unchecked(placement.seed + 1);
-            if (placement.Placed)
-                placement.ClearPlacement(true);
-            else
-                placement.RefreshRoom();
+            if (placement.Busy || placement.Placed || !placement.Fits || !HasDifficulty(difficulty))
+                return;
+
+            SelectedDifficulty = difficulty;
+            ShowPlan(difficultyOptions[(int)difficulty]);
         }
 
         private bool IsObstructed(Pose cell, float cellSize)
@@ -232,27 +255,101 @@ namespace MazeScape.AR
             return builder.Root;
         }
 
-        internal void Begin(ARPlane floor)
+        internal void Begin()
+        {
+            BuildHandheldMaze();
+            if (!game.BeginPlacedMaze(SelectedDifficulty))
+                throw new System.InvalidOperationException("Could not start this layout. Tap Place to retry.");
+        }
+
+        private void BuildHandheldMaze()
         {
             Transform root = builder.Root;
-            placedFloor = floor;
-            anchorOffset = root.localPosition;
-            mazeHeading = root.localRotation;
-            lastGroundedOffset = root.position - root.parent.position;
-            floorNormal = root.up;
-            floorHeightOffset = lastGroundedOffset.y;
-            int cells = builder.Layout.CellCount;
-            if (!game.BeginPlacedMaze(cells < 12 ? MazeDifficulty.Easy : cells < 20 ? MazeDifficulty.Normal : MazeDifficulty.Hard))
-                throw new System.InvalidOperationException("Could not start this layout. Tap Place to retry.");
+            MazeLayout layout = builder.Layout;
+            handheldMaze = new GameObject("Handheld maze").transform;
+            handheldMaze.SetParent(placement.arCamera.transform, false);
+            // Keep the physical start marker as a reference for getting into position.
+            Transform start = root.Find("StartMarker");
+            Instantiate(start.gameObject, start.position, start.rotation, root);
+            for (int i = root.childCount - 1; i >= 0; i--)
+            {
+                Transform part = root.GetChild(i);
+                if (part != start)
+                    part.SetParent(handheldMaze, false);
+            }
+            foreach (Collider collider in handheldMaze.GetComponentsInChildren<Collider>())
+                collider.enabled = false;
+
+            Vector2 min = Vector2.one * layout.Size;
+            Vector2 max = Vector2.zero;
+            for (int z = 0; z < layout.Size; z++)
+            for (int x = 0; x < layout.Size; x++)
+            {
+                var cell = new Vector2Int(x, z);
+                if (layout.Inside(cell))
+                {
+                    min = Vector2.Min(min, cell);
+                    max = Vector2.Max(max, cell);
+                }
+            }
+            boardMin = (min - Vector2.one * 0.5f) * layout.CellSize;
+            boardMax = (max + Vector2.one * 0.5f) * layout.CellSize;
+            Vector2 center = (boardMin + boardMax) * 0.5f;
+            Vector2 span = boardMax - boardMin;
+            Transform board = CreateDisplayPrimitive(PrimitiveType.Cube, "Maze board", new Color(0.07f, 0.15f, 0.21f));
+            board.localPosition = new Vector3(center.x, -0.05f, center.y);
+            board.localScale = new Vector3(span.x + 0.1f, 0.08f, span.y + 0.1f);
+
+            playerMarker = CreateDisplayPrimitive(PrimitiveType.Sphere, "Handheld player", new Color(1f, 0.85f, 0.25f));
+            playerMarker.localScale = Vector3.one * layout.CellSize * 0.35f;
+            UpdateHandheldMaze();
+        }
+
+        private Transform CreateDisplayPrimitive(PrimitiveType shape, string name, Color color)
+        {
+            var part = GameObject.CreatePrimitive(shape);
+            part.name = name;
+            part.transform.SetParent(handheldMaze, false);
+            if (part.TryGetComponent(out Collider collider))
+                collider.enabled = false;
+            MazeSurface.Apply(part.GetComponent<Renderer>(), color);
+            return part.transform;
+        }
+
+        private void UpdateHandheldMaze()
+        {
+            Camera camera = placement.arCamera;
+            const float depth = 0.46f;
+            Vector3 left = camera.ViewportToWorldPoint(new Vector3(0.13f, 0.43f, depth));
+            Vector3 right = camera.ViewportToWorldPoint(new Vector3(0.87f, 0.43f, depth));
+            Vector2 span = boardMax - boardMin + Vector2.one * 0.1f;
+            float scale = Mathf.Min(Vector3.Distance(left, right) / Mathf.Max(span.x, span.y), 0.20f / Mathf.Max(span.x, span.y));
+            Vector2 center = (boardMin + boardMax) * 0.5f;
+            Quaternion tilt = Quaternion.Euler(-57f, 0f, 0f);
+            Vector3 centerInView = camera.transform.InverseTransformPoint((left + right) * 0.5f);
+            handheldMaze.SetLocalPositionAndRotation(centerInView - tilt * new Vector3(center.x, 0f, center.y) * scale, tilt);
+            handheldMaze.localScale = Vector3.one * scale;
+
+            if (IsTracking)
+            {
+                Vector2 player = (CameraGrid - Vector2.one * 0.5f) * builder.Layout.CellSize;
+                player = Vector2.Max(boardMin, Vector2.Min(boardMax, player));
+                playerMarker.localPosition = new Vector3(player.x, 0.23f, player.y);
+            }
         }
 
         internal void Clear()
         {
+            if (handheldMaze != null)
+            {
+                handheldMaze.gameObject.SetActive(false);
+                Destroy(handheldMaze.gameObject);
+            }
+            handheldMaze = null;
+            playerMarker = null;
             builder.Clear();
             game.ForgetPlacement();
             hintMarker = null;
-            placedFloor = null;
-            Preview = null;
         }
 
         private void LateUpdate()
@@ -263,52 +360,23 @@ namespace MazeScape.AR
             Transform root = builder.Root;
             if (root == null)
                 return;
-            if (IsTracking && root.parent != null)
-                FollowFloor(root);
+            // The spatial anchor owns the pose for the lifetime of this placement.
             root.gameObject.SetActive(IsTracking);
             game.UpdatePlayer(placement.arCamera.transform.position, Time.unscaledDeltaTime);
-            if (hintMarker != null && (game.State != GameState.Running ||
-                builder.WorldToCell(hintMarker.position) == game.PlayerCell))
+            UpdateHandheldMaze();
+            if (hintMarker != null && (game.State != GameState.Running || hintCell == game.PlayerCell))
             {
                 Destroy(hintMarker.gameObject);
                 hintMarker = null;
             }
         }
 
-        private void FollowFloor(Transform root)
-        {
-            while (placedFloor && placedFloor.subsumedBy)
-                placedFloor = placedFloor.subsumedBy;
-
-            Vector3 anchorPosition = root.parent.position;
-            Vector3 position = root.parent.TransformPoint(anchorOffset);
-            Quaternion heading = root.parent.rotation * mazeHeading;
-            Vector3 floorPoint = anchorPosition + lastGroundedOffset;
-            if (surfaces.IsHorizontalSurface(placedFloor))
-            {
-                Vector3 observedNormal = placedFloor.transform.up;
-                Pose observed = ARSurfaceDetector.AlignToFloor(new Pose(position, heading),
-                    placedFloor.transform.position, observedNormal);
-                float observedOffset = observed.position.y - anchorPosition.y;
-                bool needsReseat = Mathf.Abs(observedOffset - floorHeightOffset) > 0.025f ||
-                    Vector3.Angle(floorNormal, observedNormal) > 2f;
-                float blend = needsReseat ? 1f : 1f - Mathf.Exp(-14f * Time.unscaledDeltaTime);
-                floorHeightOffset = Mathf.Lerp(floorHeightOffset, observedOffset, blend);
-                floorNormal = Vector3.Slerp(floorNormal, observedNormal, blend);
-                floorPoint = new Vector3(position.x, anchorPosition.y + floorHeightOffset, position.z);
-            }
-
-            Pose grounded = ARSurfaceDetector.AlignToFloor(new Pose(position, heading), floorPoint, floorNormal);
-            lastGroundedOffset = grounded.position - anchorPosition;
-            root.SetPositionAndRotation(grounded.position, grounded.rotation);
-        }
-
         internal string RunPrompt => game.State switch
         {
-            GameState.Ready => "Walk to the cyan start marker.",
+            GameState.Ready => "Walk to the cyan floor marker. You are the yellow dot.",
             GameState.Running => "Walk through the openings to the lime exit.",
             GameState.Recovering => "Return to the last valid cell.",
-            GameState.TrackingPaused => IsTracking ? "Return to your last valid cell and tap Resume." : "Tracking paused. Stop moving.",
+            GameState.TrackingPaused => IsTracking ? "Return to your last valid cell and tap Resume." : "Hold still and point at the scanned floor.",
             GameState.Completed => "Maze completed!",
             _ => game.State.ToString()
         };
@@ -331,19 +399,17 @@ namespace MazeScape.AR
         {
             if (hintMarker == null)
             {
-                hintMarker = GameObject.CreatePrimitive(PrimitiveType.Sphere).transform;
-                hintMarker.name = "Hint";
-                hintMarker.SetParent(builder.Root, false);
+                hintMarker = CreateDisplayPrimitive(PrimitiveType.Sphere, "Hint", new Color(1f, 0.55f, 0.14f));
                 hintMarker.localScale = Vector3.one * 0.16f;
-                hintMarker.GetComponent<Collider>().enabled = false;
-                MazeSurface.Apply(hintMarker.GetComponent<Renderer>(), new Color(1f, 0.73f, 0.19f));
             }
-
-            hintMarker.position = builder.CellToWorld(cell) + builder.Root.up * 0.12f;
+            hintCell = cell;
+            hintMarker.localPosition = new Vector3(cell.x * builder.Layout.CellSize, 0.12f, cell.y * builder.Layout.CellSize);
         }
 
         private void OnDestroy()
         {
+            if (handheldMaze != null)
+                Destroy(handheldMaze.gameObject);
             builder?.Dispose();
         }
 

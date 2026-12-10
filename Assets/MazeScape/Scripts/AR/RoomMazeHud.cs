@@ -1,5 +1,6 @@
 using System;
 using MazeScape.Gameplay;
+using MazeScape.Maze;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem.UI;
@@ -32,6 +33,10 @@ namespace MazeScape.AR
         private CanvasGroup editControls;
         private Font font;
         private RoomMazeMap map;
+
+        private static readonly string[] DifficultyNames = { "Easy", "Medium", "Hard" };
+        private readonly Button[] difficultyButtons = new Button[DifficultyNames.Length];
+        private readonly Text[] difficultyLabels = new Text[DifficultyNames.Length];
 
         internal void Initialize(ARRoomGame game, ARPlacementController controller, ARSessionController session)
         {
@@ -70,8 +75,8 @@ namespace MazeScape.AR
             labels.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
             var mapRect = Rect("Maze overview", status);
             var mapSize = mapRect.gameObject.AddComponent<LayoutElement>();
-            mapSize.minWidth = mapSize.preferredWidth = 108f;
-            mapSize.preferredHeight = 108f;
+            mapSize.minWidth = mapSize.preferredWidth = 128f;
+            mapSize.preferredHeight = 128f;
             status.GetComponent<HorizontalLayoutGroup>().childForceExpandWidth = false;
             map = mapRect.gameObject.AddComponent<RoomMazeMap>();
             map.raycastTarget = false;
@@ -91,12 +96,17 @@ namespace MazeScape.AR
             RectTransform layout = Row(options, "Layout");
             AddButton(layout, "Rotate left", () => room.Rotate(-15f));
             AddButton(layout, "Rotate right", () => room.Rotate(15f));
-            AddButton(layout, "New layout", room.NewLayout);
-
             RectTransform obstacles = Row(options, "Obstacle controls");
             AddButton(obstacles, "Mark obstacle", placement.MarkRoomObstacle);
             undo = AddButton(obstacles, "Undo mark", placement.UndoRoomObstacle);
             AddButton(obstacles, "Centre aim", () => placement.AimAt(null));
+            RectTransform difficultyRow = Row(setup, "Difficulty");
+            for (int i = 0; i < difficultyButtons.Length; i++)
+            {
+                var difficulty = (MazeDifficulty)i;
+                difficultyButtons[i] = AddButton(difficultyRow, DifficultyNames[i], () => room.SelectDifficulty(difficulty));
+                difficultyLabels[i] = difficultyButtons[i].GetComponentInChildren<Text>();
+            }
             RectTransform confirm = Row(setup, "Confirm placement");
             AddButton(confirm, "Layout options", () => options.gameObject.SetActive(!options.gameObject.activeSelf));
             options.gameObject.SetActive(false);
@@ -150,6 +160,22 @@ namespace MazeScape.AR
             editControls.interactable = canEdit;
             place.interactable = canEdit && room.IsTracking && placement.Fits;
             undo.interactable = room.HasManualMarks;
+            for (int i = 0; i < difficultyButtons.Length; i++)
+            {
+                var difficulty = (MazeDifficulty)i;
+                var button = difficultyButtons[i];
+                button.interactable = canEdit && placement.Fits && room.HasDifficulty(difficulty);
+                bool selected = placement.Fits && room.SelectedDifficulty == difficulty;
+                ColorBlock colors = button.colors;
+                Color fill = selected ? Accent : ButtonTint;
+                if (colors.normalColor != fill)
+                {
+                    colors.normalColor = fill;
+                    colors.selectedColor = fill;
+                    button.colors = colors;
+                }
+                difficultyLabels[i].color = selected ? PanelTint : Ink;
+            }
             if (placed)
             {
                 var game = room.Session;

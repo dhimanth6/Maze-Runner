@@ -8,6 +8,7 @@ namespace MazeScape.Maze
     {
         private const float WallHeight = 0.4f;
         private const float MarkerHeight = 0.04f;
+        private const float RoomWallHeight = 0.12f;
         private readonly IMazeGenerator generator;
 
         public MazeBuilder() : this(new MazeGenerator())
@@ -158,10 +159,10 @@ namespace MazeScape.Maze
                 return;
 
             float cellSize = layout.CellSize;
-            float thickness = layout.IsRoomLayout ? 0.075f : MazeSettings.WallThickness;
+            float thickness = layout.IsRoomLayout ? Mathf.Min(0.075f, cellSize * 0.14f) : MazeSettings.WallThickness;
             Vector2Int offset = MazeLayout.Offset(direction);
             // Perpendicular caps overlap at joints. Separate their top faces while keeping both bases on the floor.
-            float height = layout.IsRoomLayout ? (offset.x == 0 ? 0.652f : 0.65f) : WallHeight;
+            float height = layout.IsRoomLayout ? (offset.x == 0 ? RoomWallHeight + 0.002f : RoomWallHeight) : WallHeight;
             bool exterior = !layout.Inside(cell + offset);
             float distance = exterior ? (cellSize - thickness) * 0.5f : cellSize * 0.5f;
             var outward = new Vector3(offset.x, 0f, offset.y);
@@ -187,7 +188,8 @@ namespace MazeScape.Maze
             float side = layout.CellSize * (layout.IsRoomLayout ? 0.65f : 0.4f);
             marker.transform.localPosition = LocalCenter(cell, layout.CellSize) + Vector3.up * (MarkerHeight * 0.5f);
             marker.transform.localScale = new Vector3(side, MarkerHeight, side);
-            marker.GetComponent<Collider>().enabled = false;
+            if (marker.TryGetComponent(out BoxCollider collider))
+                collider.enabled = false;
             MazeSurface.Apply(marker.GetComponent<Renderer>(), color);
         }
     }

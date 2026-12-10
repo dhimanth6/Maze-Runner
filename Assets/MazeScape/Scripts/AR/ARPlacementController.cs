@@ -46,7 +46,6 @@ namespace MazeScape.AR
         int generation;
         string error;
         float nextScan;
-        float plannedFloorArea;
         float? roomHeading;
         internal ARRoomGame Room { get; private set; }
         IMazeBuilder Builder => builderComponent as IMazeBuilder;
@@ -76,6 +75,7 @@ namespace MazeScape.AR
         internal void RefreshRoom()
         {
             Fits = false;
+            error = null;
             Room?.ShowPlan(null);
             nextScan = 0f;
         }
@@ -112,7 +112,7 @@ namespace MazeScape.AR
             float adjusted = (roomHeading ?? heading) + 90f * preview.QuarterTurns;
             hitPose = new Pose(hitPose.position, Quaternion.Euler(0f, adjusted, 0f));
             if (Room != null)
-                hitPose = ARSurfaceDetector.AlignToFloor(hitPose, plane.transform.position, plane.transform.up);
+                hitPose.position = ARSurfaceDetector.AlignToFloor(hitPose, plane.transform.position, plane.transform.up).position;
             return true;
         }
 
@@ -136,24 +136,24 @@ namespace MazeScape.AR
         {
             nextScan = Time.unscaledTime + 0.35f;
             Fits = false;
-            bool hit = TryGetPlacementPose(out Pose nextPose, out ARPlane nextPlane);
-            while (candidate && candidate.subsumedBy)
-                candidate = candidate.subsumedBy;
-            if (Room?.Preview is RoomMazePlan previous && tracking.IsTracking &&
-                (!hit || nextPlane == candidate) && surfaces.IsSuitableSurface(candidate, arCamera.transform.position.y))
+            if (Room?.Preview is RoomMazePlan previous)
             {
-                Pose grounded = ARSurfaceDetector.AlignToFloor(previous.Pose, candidate.transform.position, candidate.transform.up);
-                var retained = new RoomMazePlan(grounded, previous.Layout);
-                // Let a growing scan add passages while keeping small boundary refinements stable.
-                bool expanded = hit && surfaces.GetSurfaceArea(candidate) >= plannedFloorArea + previous.Layout.CellSize * previous.Layout.CellSize;
-                if (!expanded && Room.StillFits(candidate, retained))
+                if (!tracking.IsTracking)
                 {
-                    Room.ShowPlan(retained);
-                    Fits = true;
-                    Message = "Check the outlined floor, then tap Place.";
+                    preview.HidePreview();
+                    Message = "Tracking paused. Point back at the scanned floor.";
                     return;
                 }
+
+                while (candidate && candidate.subsumedBy)
+                    candidate = candidate.subsumedBy;
+                Fits = surfaces.IsHorizontalSurface(candidate) && Room.StillFits(candidate, Room.ScannedFootprint);
+                Room.ShowPlan(previous);
+                Message = Fits ? "Check the outlined floor, then tap Place." :
+                    "This spot needs a clearer scan. Tap another floor spot to move the outline.";
+                return;
             }
+            bool hit = TryGetPlacementPose(out Pose nextPose, out ARPlane nextPlane);
             pose = nextPose;
             candidate = nextPlane;
             if (!hit)
@@ -168,7 +168,6 @@ namespace MazeScape.AR
             }
             if (Room != null)
             {
-                plannedFloorArea = surfaces.GetSurfaceArea(candidate);
                 Room.ShowPlan(Room.Scan(candidate, pose, seed));
                 Fits = Room.Preview != null;
                 Message = Fits ? $"{Room.Preview.Layout.CellCount} walkable cells. Check the outline before placing." :
@@ -219,8 +218,7 @@ namespace MazeScape.AR
             if (!isActiveAndEnabled || !areaChecked || Busy || Placed || anchors.Pending) return;
             error = null;
             tracking.Refresh();
-            if (Room == null)
-                RefreshPreview();
+            RefreshPreview();
             RoomMazePlan plan = Room?.Preview;
             if (!Fits || !tracking.IsTracking || (Room != null && plan == null))
                 return;
@@ -238,14 +236,10 @@ namespace MazeScape.AR
                 while (surface && surface.subsumedBy)
                     surface = surface.subsumedBy;
                 if (ARSession.state != ARSessionState.SessionTracking ||
-                    !surfaces.IsSuitableSurface(surface, arCamera.transform.position.y))
+                    (plan == null && !surfaces.IsSuitableSurface(surface, arCamera.transform.position.y)))
                     throw new InvalidOperationException("Floor or tracking changed. Recheck placement.");
                 if (plan != null)
                 {
-                    Pose grounded = ARSurfaceDetector.AlignToFloor(plan.Pose, surface.transform.position, surface.transform.up);
-                    plan = new RoomMazePlan(grounded, plan.Layout);
-                    if (!Room.StillFits(surface, plan))
-                        throw new InvalidOperationException("The scanned space changed. Check the outline and place again.");
                     root = Room.Build(plan);
                 }
                 else if (!MazeFootprintValidator.DoesMazeFit(surface, selected, Size, Margin, corners, planeCorners))
@@ -268,9 +262,11 @@ namespace MazeScape.AR
                     cube.localScale = new Vector3(0.3f, 0.2f, 0.3f);
                     cube.localPosition = Vector3.up * 0.1f;
                 }
-                root.SetParent(anchor.transform, true);
-                SelectedPose = plan?.Pose ?? selected;
-                Room?.Begin(surface);
+                root.SetParent(anchor.transform, plan == null);
+                if (plan != null)
+                    root.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
+                SelectedPose = new Pose(root.position, root.rotation);
+                Room?.Begin();
                 Placed = true;
                 Fits = false;
                 Message = plan == null ? "Placed. Move the camera to check the anchored position." : "Maze anchored to the floor.";
@@ -279,8 +275,10 @@ namespace MazeScape.AR
             {
                 ClearContent();
                 anchors.Clear();
+                if (plan != null)
+                    Room.ShowPlan(plan);
                 error = ex.Message;
-                Debug.LogWarning(error);
+                Debug.LogException(ex, this);
             }
             finally { if (request == generation) Busy = false; }
             if (Placed)

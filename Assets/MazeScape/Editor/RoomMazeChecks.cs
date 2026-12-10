@@ -17,6 +17,19 @@ namespace MazeScape.Editor
             CheckFloorOrientation();
             CheckWallContact();
             CheckTightFootprint();
+            var aisle = new[] { Vector2.zero, new Vector2(1.05f, 0f), new Vector2(1.05f, 1.8f), new Vector2(0f, 1.8f) };
+            var aislePose = new Pose(Vector3.zero, Quaternion.identity);
+            RoomMazePlan aislePlan = RoomMazePlanner.Create(aislePose, aisle, Vector2.zero, 0.15f,
+                _ => false, 42, 0.65f, maximumSide: 2, minimumCells: 2);
+            Require(aislePlan != null && aislePlan.Layout.CellCount == 2 && MazeValidator.Validate(aislePlan.Layout).IsPerfect,
+                "A narrow floor should fit a connected two-cell maze.");
+            var square = new[] { Vector2.zero, new Vector2(3f, 0f), new Vector2(3f, 3f), new Vector2(0f, 3f) };
+            RoomMazePlan turns = RoomMazePlanner.Create(aislePose, square, Vector2.zero, 0.15f,
+                _ => false, 42, 0.8f, maximumSide: 3);
+            Require(turns != null && turns.Layout.CellCount == 9 && MazeComplexity.Evaluate(turns.Layout).SolutionTurns >= 3,
+                "A room with space for nine cells should have a route with several turns.");
+            CheckDifficultyOptions(turns);
+            CheckDifficultyOptions(aislePlan);
             var floor = new[]
             {
                 new Vector2(0, 0), new Vector2(5, 0), new Vector2(5, 2.45f),
@@ -97,6 +110,39 @@ namespace MazeScape.Editor
             }
 
             Debug.Log($"Room maze checks passed. Scanned floor {clear.Layout.CellCount} cells, with chair {layout.CellCount} cells.");
+        }
+
+        private static void CheckDifficultyOptions(RoomMazePlan scan)
+        {
+            int previousSteps = 0;
+            int previousCells = 0;
+            foreach (RoomMazePlan option in RoomMazePlanner.CreateDifficultyOptions(scan))
+            {
+                Require(option != null && MazeValidator.Validate(option.Layout).IsPerfect, "Each fit must offer all three solvable difficulties.");
+                MazeComplexity complexity = MazeComplexity.Evaluate(option.Layout);
+                Require(complexity.ShortestSolutionLength > previousSteps && option.Layout.CellCount > previousCells,
+                    "Difficulty must add walkable cells and require more steps.");
+                previousSteps = complexity.ShortestSolutionLength;
+                previousCells = option.Layout.CellCount;
+                Quaternion toScan = Quaternion.Inverse(scan.Pose.rotation);
+                for (int z = 0; z < option.Layout.Size; z++)
+                for (int x = 0; x < option.Layout.Size; x++)
+                {
+                    if (!option.Layout.Inside(new Vector2Int(x, z)))
+                        continue;
+                    Vector3 localCenter = new Vector3(x, 0f, z) * option.Layout.CellSize;
+                    Vector3 world = option.Pose.position + option.Pose.rotation * localCenter;
+                    foreach (float dz in new[] { -0.49f, 0.49f })
+                    foreach (float dx in new[] { -0.49f, 0.49f })
+                    {
+                        Vector3 corner = world + option.Pose.rotation * new Vector3(dx, 0f, dz) * option.Layout.CellSize;
+                        Vector3 scanned = toScan * (corner - scan.Pose.position);
+                        Require(scan.Layout.Inside(Vector2Int.FloorToInt(
+                            new Vector2(scanned.x, scanned.z) / scan.Layout.CellSize + Vector2.one * 0.5f)),
+                            "All three layouts must stay within the scanned footprint.");
+                    }
+                }
+            }
         }
 
         private static void CheckFloorOrientation()
